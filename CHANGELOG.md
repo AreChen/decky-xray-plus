@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-19
+
 ### Decky Xray Plus
 
 - Maintain this edition independently at https://github.com/AreChen/decky-xray-plus while retaining the original plugin identity and saved settings.
@@ -15,11 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use Xray v26.11.9 and sing-box v1.14.10, with native sing-box reject actions and scoped local rule sets.
 - Prefer IPv4 for Xray direct destinations in TUN mode so dual-stack sites avoid the IPv6 leak guard. Keep dual-stack routing outside TUN.
 - Keep temporary Xray and sing-box configs in a private directory under `/run` when Decky runs the plugin as root. This preserves ownership checks across Decky restarts.
-
+- Switching TUN restarts the core. The first request on a new Hysteria2 connection can be slow or time out before later requests succeed.
 
 ### Added
 
-- xray-core bumped from `v26.3.27` to `v26.7.28` and gains a native Hysteria2
+- The bundled xray-core gains a native Hysteria2
   client path, including Gecko obfuscation (Hysteria v2.9.2 protocol, expressed
   in xray-core as the Salamander finalmask with a `packetSize` range — upstream
   PR #6198). The previous sing-box Hysteria2 path is still honored for
