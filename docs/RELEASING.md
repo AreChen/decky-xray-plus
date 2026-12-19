@@ -4,20 +4,7 @@ This document describes how to create a release of xray-decky. The project uses 
 
 ## How the Release Workflow Works
 
-The release is automated via [`.github/workflows/release.yml`](../.github/workflows/release.yml). The workflow **triggers only on tags that match `v*`** (e.g. `v1.0.0`, `v1.2.3`, `v2.0.0-beta.1`).
-
-### Important: Tag Format
-
-- ✅ Correct: `v1.0.0`, `v1.2.3`, `v2.0.0-beta.1`
-- ❌ Wrong: `1.0.0` (without the `v` prefix) — the workflow will **not** run
-
-When you push a tag like `v1.0.0`, the workflow:
-
-1. Checks out the code
-2. Installs dependencies and builds the plugin (`pnpm install && pnpm run build`)
-3. Downloads the xray-core binary pinned in `py_modules/backend/src/xray_version.json`
-4. Packages the plugin into a ZIP (staged by `scripts/stage-plugin.sh`, the same layout used locally): `dist/`, `package.json`, `plugin.json`, `main.py`, `LICENSE`, `README.md`, `py_modules/` (backend Python), `static/` (web panel), and the xray-core binary + geo data under `bin/`
-5. Creates a GitHub Release with the ZIP attached and auto-generated release notes
+[Auto Release](../.github/workflows/auto-release.yml) handles version bumps, manual tags and validation in one workflow run. The build job verifies the pinned Xray archive, stages the plugin and uploads a ZIP. The release job checks its SHA-256 before it can create a tag or publish.
 
 ## Pre-Release Checklist
 
@@ -53,15 +40,13 @@ CI refuses a `package.json` version that has no matching CHANGELOG section
 changelog slice. Pre-release versions (`-alpha`/`-beta`/`-rc`) additionally
 get a prominent work-in-progress warning on top of the GitHub release notes.
 
-On the push to `master`, the Auto Release workflow sees that `package.json`
-now carries a version with no matching `v<version>` tag, creates the tag on
-that commit, and dispatches the **Release** workflow, which builds the ZIP
-(with the pinned xray-core bundled) and publishes the GitHub Release.
-Versions containing a `-` (e.g. `2.0.0-alpha.1`) are automatically marked
-as **pre-releases**.
+A push to `master` publishes only when the version changes. The workflow compares the previous and current versions, validates the changelog, builds the ZIP and tags that exact commit. Versions containing a hyphen (for example `2.4.1-beta.1`) are marked as pre-releases.
 
-Merging anything that doesn't change the `package.json` version never
-releases — the version bump is the single deliberate release act.
+### Validate or retry
+
+- Use **Actions → Auto Release → Run workflow** to build and verify the ZIP without publishing. Changes to the workflow or its release scripts also run this check when the package version is unchanged.
+- To recover from a failed release, use **Re-run failed jobs** on the original push run. A matching tag on the same commit is reused. An existing published ZIP is left untouched. A different commit, draft or missing release asset requires review.
+- Run `bash tests/release.sh` locally to test the release decisions against a disposable Git repository and a simulated GitHub CLI.
 
 ### The manual way (still works)
 
@@ -71,12 +56,12 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-A manually pushed `v*` tag triggers the Release workflow directly.
+A manually pushed `v*` tag triggers Auto Release directly.
 
 ### Monitor the workflow
 
 1. Go to **Actions** tab on GitHub
-2. Find the **Release** workflow run for your tag
+2. Find the **Auto Release** workflow run for your tag
 3. Wait for it to complete
 4. The release will appear under **Releases** with the ZIP artifact attached
 

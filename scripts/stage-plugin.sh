@@ -3,7 +3,7 @@
 #
 # Single source of truth for "which files ship to the Deck" — used by
 # deploy.sh, package-and-deploy.sh, scripts/package-local.sh, AND the
-# release workflow (.github/workflows/release.yml), so the file set
+# release workflow (.github/workflows/auto-release.yml), so the file set
 # can't drift between any of them.
 #
 # Usage: scripts/stage-plugin.sh <dest-dir>

@@ -1,59 +1,180 @@
 name: Auto Release
 
-# Release automation: when a push to master changes package.json and its
-# version has no matching v<version> tag yet, tag that commit and kick off
-# the Release workflow. Bumping the version in package.json (plus moving
-# CHANGELOG entries) is therefore the one deliberate act that publishes a
-# release — see docs/RELEASING.md.
 on:
   push:
     branches: [master]
+    tags: ['v*']
     paths:
       - package.json
+      - .github/workflows/auto-release.yml
+      - scripts/release.sh
+      - tests/release.sh
+  # Manual runs exercise the full build without publishing.
+  workflow_dispatch:
 
 permissions:
-  contents: write # push the release tag
-  actions: write # dispatch the Release workflow
+  contents: read
+
+env:
+  PLUGIN_NAME: xray-decky
 
 jobs:
-  tag-and-release:
-    # Publishing requires an actual version bump on an existing branch.
-    if: github.event.before != '0000000000000000000000000000000000000000'
-    name: Tag & trigger release
+  build:
+    if: github.event.deleted != true
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+      checksum: ${{ steps.check.outputs.checksum }}
+      artifact: ${{ steps.check.outputs.artifact }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # full history so existing tags are visible
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Create tag for the package.json version (if missing)
-        id: tag
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          PREVIOUS=$(git show "${{ github.event.before }}:package.json" | node -p "JSON.parse(require('fs').readFileSync(0)).version")
-          if [ "$PREVIOUS" = "$VERSION" ]; then
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          TAG="v${VERSION}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            echo "Tag ${TAG} already exists — no release to make."
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "${TAG}" -m "Release ${TAG}"
-          git push origin "${TAG}"
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          echo "Created and pushed ${TAG}"
+      - name: Test release decisions and retries
+        run: bash tests/release.sh
 
-      # Tags pushed with GITHUB_TOKEN deliberately do not fire `on: push`
-      # workflows (recursion guard), so dispatch the Release workflow
-      # explicitly — workflow_dispatch is the documented exception.
-      - name: Trigger the Release workflow
-        if: steps.tag.outputs.created == 'true'
+      - name: Check version and changelog
+        id: plan
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run release.yml --ref "${{ steps.tag.outputs.tag }}"
+          BEFORE: ${{ github.event.before }}
+        run: bash scripts/release.sh plan
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Build plugin
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Download xray-core (pinned release)
+        run: |
+          # Read the pinned version from the single source of truth shared with
+          # the runtime downloader (py_modules/backend/src/xray_downloader.py),
+          # so the bundled binary and any re-downloaded one can never drift.
+          VERSION_FILE="py_modules/backend/src/xray_version.json"
+          XRAY_REPO=$(jq -r '.repo' "$VERSION_FILE")
+          XRAY_ASSET=$(jq -r '.asset' "$VERSION_FILE")
+          XRAY_VERSION=$(jq -r '.version' "$VERSION_FILE")
+          XRAY_SHA256=$(jq -r '.sha256 // empty' "$VERSION_FILE")
+          echo "Using xray-core ${XRAY_VERSION} (${XRAY_REPO})"
+
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+            "https://github.com/${XRAY_REPO}/releases/download/${XRAY_VERSION}/${XRAY_ASSET}" \
+            -o /tmp/xray.zip
+
+          # Require a pinned checksum so a release can never ship an unverified binary.
+          if [ -z "$XRAY_SHA256" ]; then
+            echo "::error::xray_version.json must pin a non-empty sha256"
+            exit 1
+          fi
+          echo "${XRAY_SHA256}  /tmp/xray.zip" | sha256sum -c -
+
+          unzip -o /tmp/xray.zip -d /tmp/xray-extract
+
+          # Land the binaries in ./bin — scripts/stage-plugin.sh picks up a
+          # repo-root bin/ directory automatically when staging the plugin.
+          mkdir -p bin
+          mv /tmp/xray-extract/xray bin/xray-core
+          chmod +x bin/xray-core
+          printf '%s\n' "$XRAY_VERSION" > bin/xray-core.version
+
+          # geoip.dat & geosite.dat are included in the xray-core release zip
+          # and are required for routing rules that use geoip:private / geosite:*
+          cp /tmp/xray-extract/geoip.dat  bin/
+          cp /tmp/xray-extract/geosite.dat bin/
+
+          echo "xray-core version:"
+          ./bin/xray-core version
+          echo "Geo files: $(ls -lh bin/geoip.dat bin/geosite.dat)"
+
+          rm -rf /tmp/xray.zip /tmp/xray-extract
+
+      - name: Package plugin
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          PLUGIN_DIR="release/${PLUGIN_NAME}"
+
+          # Keep the local sing-box catalog beside the two Xray geo data files;
+          # stage-plugin.sh then carries it into the same bin/ tree.
+          scripts/fetch-singbox-rules.sh bin/srss
+
+          # Single source of truth for the on-device layout (dist/, py_modules/,
+          # defaults/static -> static/, metadata files, and the bin/ binaries
+          # staged above) — kept in lockstep with local packaging/deploy via
+          # scripts/stage-plugin.sh.
+          scripts/stage-plugin.sh "$PLUGIN_DIR"
+
+          # stage-plugin.sh treats bin/ as optional (local dev may not have
+          # it), but a published release must never ship without the core
+          # binary — assert it landed so a future step reorder can't publish
+          # a core-less zip.
+          test -x "$PLUGIN_DIR/bin/xray-core" || (echo "::error::$PLUGIN_DIR/bin/xray-core missing or not executable after staging" && exit 1)
+          test -f "$PLUGIN_DIR/bin/xray-core.version" || (echo "::error::$PLUGIN_DIR/bin/xray-core.version missing after staging" && exit 1)
+          test -f "$PLUGIN_DIR/bin/geoip.dat" || (echo "::error::$PLUGIN_DIR/bin/geoip.dat missing after staging" && exit 1)
+          test "$(find "$PLUGIN_DIR/bin/srss" -maxdepth 1 -type f -name '*.srs' | wc -l)" -eq 19 || (echo "::error::sing-box rule-set catalog incomplete after staging" && exit 1)
+          test -f "$PLUGIN_DIR/bin/geosite.dat" || (echo "::error::$PLUGIN_DIR/bin/geosite.dat missing after staging" && exit 1)
+
+          # Create ZIP with xray-decky/ as root
+          cd release
+          zip -r "$PLUGIN_NAME-$TAG.zip" "$PLUGIN_NAME"
+
+      - name: Verify ZIP
+        id: check
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          file="release/$PLUGIN_NAME-$TAG.zip"
+          unzip -tq "$file"
+          echo "checksum=$(sha256sum "$file")" >> "$GITHUB_OUTPUT"
+          echo "artifact=plugin-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.check.outputs.artifact }}
+          path: release/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: release-${{ needs.build.outputs.tag }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: ${{ needs.build.outputs.publish == 'true' }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: release
+
+      - name: Verify release artifact
+        env:
+          CHECKSUM: ${{ needs.build.outputs.checksum }}
+        run: echo "$CHECKSUM" | sha256sum -c -
+
+      - name: Report dry run
+        if: needs.build.outputs.publish != 'true'
+        run: echo "Build verified. No tag or release will be created."
+
+      - name: Tag and publish verified ZIP
+        if: github.event_name == 'push' && needs.build.outputs.publish == 'true'
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release.sh publish
