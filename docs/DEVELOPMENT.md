@@ -97,7 +97,7 @@ In `~/.ssh/config` for host `steamdeck` add:
 IdentityFile ~/.ssh/id_deck
 ```
 
-After that, `ssh steamdeck` and `./deploy-sync.sh` should not ask for a password.
+After that, `ssh steamdeck` and `./deploy.sh` (`pnpm run deploy`) should not ask for a password.
 
 ### 5. Root session
 
@@ -164,6 +164,26 @@ Enter the `deck` user password when prompted. After that, from the PC rsync (aft
 
 **If password is still asked:** on the Deck run `sudo -l -U deck`. You should see two NOPASSWD lines: for chown and for systemctl. Rules are written to `zzz-decky-restart` (the `zzz-` prefix ensures the file is read last and is not overridden by a general `(ALL) ALL` rule). Re-run the setup script and verify again from the PC.
 
-**If after Decky restart rsync reports "Permission denied":** ensure the setup script was run and it includes the chown rule. Before each rsync, `deploy-sync.sh` runs `sudo chown -R deck:deck .../xray-decky`; without NOPASSWD for this command you will be prompted for a password or the write will fail.
+**If after Decky restart rsync reports "Permission denied":** ensure the setup script was run and it includes the chown rule. Before each rsync, `./deploy.sh` (`pnpm run deploy`) runs `sudo chown -R deck:deck .../xray-decky`; without NOPASSWD for this command you will be prompted for a password or the write will fail.
 
 In VS Code/Cursor you can use the **restart-decky** task (if it uses the same host).
+
+## Decky Xray Plus checks
+
+The GitHub repository and update feed are independent. Keep the Decky name
+and directory unchanged so that existing settings remain available. Never
+start both editions at once. Use the upstream repository only as a source
+of changes to review.
+
+To run the optional Linux configuration checks, place the verified Linux
+x86_64 executables named `xray` and `sing-box` in a temporary directory
+alongside Xray's `geoip.dat` and `geosite.dat`. The exact release assets
+and SHA-256 values are pinned in `py_modules/backend/src/*_version.json`.
+
+```sh
+scripts/fetch-singbox-rules.sh bin/srss
+DECKY_CORE_DIR=/path/to/verified-cores pytest -q tests/test_plus_compat.py
+```
+
+These checks use synthetic credentials and the cores' configuration
+validators. They do not connect to a proxy server or install TUN routes.

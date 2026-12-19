@@ -1,8 +1,10 @@
-# Xray Decky — کلاینت VPN و پروکسی برای Steam Deck
+# Decky Xray Plus — کلاینت VPN و پروکسی برای Steam Deck
 
 [English](README.md) · [Русский](README.ru.md) · [中文](README.zh-CN.md) · **فارسی** · [Español](README.es.md)
 
 ![Xray Decky — کلاینت VPN و پروکسی برای Steam Deck](site/public/assets/hero-banner-800w.png)
+
+> نسخه‌ای مستقل بر پایهٔ [Xray Decky](https://github.com/VadimOnix/xray-decky) اثر VadimOnix با پنل چینی، قوانین مسیریابی، پشتیبانی بومی Hysteria2 در Xray و وارد کردن بهتر REALITY. برای حفظ تنظیمات، نام افزونه همچنان Xray Decky است. فقط یک نسخه را نصب کنید. پیش از اولین انتشار، بسته را با `pnpm run package:local` بسازید. کمک‌های مالی به نویسندهٔ اصلی می‌رسند.
 
 یک VPN روی Steam Deck خود اجرا کنید — حتی در حالت گیمینگ (Gaming Mode).
 Xray Decky یک افزونه برای [Decky Loader](https://wiki.deckbrew.xyz/) است: یک
@@ -18,7 +20,7 @@ TUN آن **تمام** ترافیک سیستم را از طریق یک تونل �
   (REALITY / XTLS-Vision)، **VMess**، **Trojan** و **Shadowsocks** (شامل
   رمزهای 2022) روی RAW/TCP، WebSocket، gRPC، HTTPUpgrade، XHTTP و mKCP،
   همراه با مجموعه کامل پارامترهای TLS / REALITY / اثر انگشت uTLS.
-  **Hysteria2** و **TUIC** روی هسته sing-box اجرا می‌شوند که در صورت نیاز
+  **Hysteria2** روی Xray و **TUIC** روی sing-box اجرا می‌شود که در صورت نیاز
   دانلود می‌شود. پروکسی **SOCKS5** شخصی خودتان
   (`socks://[user:pass@]host:port`) هم کار می‌کند — نیازی به اشتراک نیست.
 - **پروفایل‌های چندسروری و اشتراک‌ها** — نگهداری چندین سرور؛ وارد کردن لینک
@@ -60,9 +62,9 @@ TUN آن **تمام** ترافیک سیستم را از طریق یک تونل �
 
 **پیش‌نیازها:** یک Steam Deck که [Decky Loader](https://wiki.deckbrew.xyz/) روی آن نصب باشد.
 
-- **حالت دسکتاپ (نصب یک‌کلیکی، توصیه‌شده):** فایل [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/Install-Xray-Decky.desktop) را دانلود کنید، آن را قابل اجرا کنید (Properties → Permissions) و دوبار کلیک کنید تا اجرا شود. به [scripts/README.md](scripts/README.md) مراجعه کنید.
-- **Konsole (اسکریپت نصب):** `curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash`
-- **آرشیو (zip):** فایل zip [آخرین نسخه منتشرشده](https://github.com/VadimOnix/xray-decky/releases/latest) را دانلود کنید → Decky Loader → Settings → Developer → Install Plugin from URL → لینک zip را وارد کنید.
+- **حالت دسکتاپ (نصب یک‌کلیکی، توصیه‌شده):** فایل [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/Install-Xray-Decky.desktop) را دانلود کنید، آن را قابل اجرا کنید (Properties → Permissions) و دوبار کلیک کنید تا اجرا شود. به [scripts/README.md](scripts/README.md) مراجعه کنید.
+- **Konsole (اسکریپت نصب):** `curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash`
+- **آرشیو (zip):** فایل zip [آخرین نسخه منتشرشده](https://github.com/AreChen/decky-xray-plus/releases/latest) را دانلود کنید → Decky Loader → Settings → Developer → Install Plugin from URL → لینک zip را وارد کنید.
 
 این افزونه در Decky Plugin Store منتشر نمی‌شود — آن را با اسکریپت نصب یا فایل zip نسخهٔ منتشرشده نصب کنید.
 
@@ -77,15 +79,15 @@ TUN آن **تمام** ترافیک سیستم را از طریق یک تونل �
 می‌کند اما ممکن است بازی‌ها و سرویس‌های سیستمی را در حالت گیمینگ پوشش
 ندهد.
 
-**راهنمای استفاده، رفع اشکال و موارد بیشتر:** [مستندات GitHub Pages](https://vadimonix.github.io/xray-decky/).
+**راهنمای استفاده، رفع اشکال و موارد بیشتر:** [مستندات GitHub Pages](https://vadimonix.github.io/xray-decky/fa/).
 
 ## توسعه
 
 ### پیش‌نیازها
 
-- Node.js v16.14+
+- Node.js 22.22.2+
 - pnpm v9 (اجباری)
-- Python 3.x
+- Python 3.11+
 - باینری xray-core
 
 ### راه‌اندازی
@@ -135,10 +137,13 @@ Xray Decky رایگان و متن‌باز است و در اوقات فراغت 
 
 ## مجوز
 
-MIT — به فایل LICENSE مراجعه کنید.
+MIT — به [LICENSE](LICENSE) و [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) مراجعه کنید.
 
 ## منابع
 
+- [تغییرات (Changelog)](CHANGELOG.md)
+- [سیاست امنیتی](SECURITY.md)
+- [اعلان‌های شخص ثالث](THIRD_PARTY_NOTICES.md)
 - [Decky Loader](https://wiki.deckbrew.xyz/)
 - [xray-core](https://xtls.github.io/)
 - [مشخصات افزونه](./specs/001-xray-vless-decky/spec.md)

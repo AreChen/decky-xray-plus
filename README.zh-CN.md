@@ -1,8 +1,10 @@
-# Xray Decky — Steam Deck 的 VPN 与代理客户端
+# Decky Xray Plus — Steam Deck 的 VPN 与代理客户端
 
 [English](README.md) · [Русский](README.ru.md) · **中文** · [فارسی](README.fa.md) · [Español](README.es.md)
 
 ![Xray Decky — Steam Deck 的 VPN 与代理客户端](site/public/assets/hero-banner-800w.png)
+
+> 由 AreChen 独立维护，源自 VadimOnix 的 [Xray Decky](https://github.com/VadimOnix/xray-decky)。Plus 版提供中文快捷面板、可编辑分流规则、原生 Xray Hysteria2 和更完整的 REALITY 导入。为保留已有配置，设备上仍使用 Xray Decky 插件名，请勿同时安装两个版本。首次发布前，请用 `pnpm run package:local` 构建 ZIP。下方捐赠链接支持原作者。
 
 在你的 Steam Deck 上运行 VPN——包括在游戏模式（Gaming Mode）下。Xray Decky 是一款
 [Decky Loader](https://wiki.deckbrew.xyz/) 插件：一个功能完整的代理客户端
@@ -15,7 +17,7 @@
 - **广泛的协议与传输方式支持** — 支持导入 **VLESS**（REALITY / XTLS-Vision）、
   **VMess**、**Trojan** 和 **Shadowsocks**（含 2022 加密方式），传输方式覆盖
   RAW/TCP、WebSocket、gRPC、HTTPUpgrade、XHTTP 和 mKCP，并提供完整的 TLS /
-  REALITY / uTLS 指纹参数。**Hysteria2** 和 **TUIC** 运行在 sing-box 内核上，
+  REALITY / uTLS 指纹参数。**Hysteria2** 使用 Xray 内核，**TUIC** 使用 sing-box 内核，
   按需下载。也支持你自己的 **SOCKS5** 代理
   （`socks://[user:pass@]host:port`），无需订阅。
 - **多服务器配置与订阅** — 保存多个服务器；导入订阅链接（base64 或纯文本链接
@@ -50,9 +52,9 @@ switch 防火墙链、残留的 TUN 路由以及系统代理设置。
 
 **前置条件：** 已安装 [Decky Loader](https://wiki.deckbrew.xyz/) 的 Steam Deck。
 
-- **桌面模式（一键安装，推荐）：** 下载 [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/Install-Xray-Decky.desktop)，将其设置为可执行（Properties → Permissions），双击运行。详见 [scripts/README.md](scripts/README.md)。
-- **Konsole（安装脚本）：** `curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash`
-- **压缩包（zip）：** 下载 [最新版本](https://github.com/VadimOnix/xray-decky/releases/latest) 的 zip 压缩包 → Decky Loader → Settings → Developer → Install Plugin from URL → 粘贴 zip 的下载链接。
+- **桌面模式（一键安装，推荐）：** 下载 [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/Install-Xray-Decky.desktop)，将其设置为可执行（Properties → Permissions），双击运行。详见 [scripts/README.md](scripts/README.md)。
+- **Konsole（安装脚本）：** `curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash`
+- **压缩包（zip）：** 下载 [最新版本](https://github.com/AreChen/decky-xray-plus/releases/latest) 的 zip 压缩包 → Decky Loader → Settings → Developer → Install Plugin from URL → 粘贴 zip 的下载链接。
 
 本插件未上架 Decky Plugin Store——请使用上面的安装脚本或发布版 zip 压缩包安装。
 
@@ -64,15 +66,15 @@ switch 防火墙链、残留的 TUN 路由以及系统代理设置。
 若不启用 TUN，插件会回退到 SOCKS 代理模式，该模式在桌面模式下可用，但在
 游戏模式下可能无法覆盖游戏和系统服务。
 
-**使用说明、故障排查等：** 参见 [GitHub Pages 文档](https://vadimonix.github.io/xray-decky/)。
+**使用说明、故障排查等：** 参见 [GitHub Pages 文档](https://vadimonix.github.io/xray-decky/zh/)。
 
 ## 开发
 
 ### 前置条件
 
-- Node.js v16.14+
+- Node.js 22.22.2+
 - pnpm v9（必须）
-- Python 3.x
+- Python 3.11+
 - xray-core 可执行文件
 
 ### 环境搭建
@@ -122,10 +124,13 @@ Xray Decky 免费且开源，由作者利用业余时间开发。如果它帮你
 
 ## 许可证
 
-MIT — 详见 LICENSE 文件。
+MIT — 详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 相关资源
 
+- [更新日志](CHANGELOG.md)
+- [安全策略](SECURITY.md)
+- [第三方组件声明](THIRD_PARTY_NOTICES.md)
 - [Decky Loader](https://wiki.deckbrew.xyz/)
 - [xray-core](https://xtls.github.io/)
 - [插件规格说明](./specs/001-xray-vless-decky/spec.md)

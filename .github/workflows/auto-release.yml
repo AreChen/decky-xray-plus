@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   tag-and-release:
+    # Publishing requires an actual version bump on an existing branch.
+    if: github.event.before != '0000000000000000000000000000000000000000'
     name: Tag & trigger release
     runs-on: ubuntu-latest
     steps:
@@ -28,6 +30,11 @@ jobs:
         id: tag
         run: |
           VERSION="$(node -p "require('./package.json').version")"
+          PREVIOUS=$(git show "${{ github.event.before }}:package.json" | node -p "JSON.parse(require('fs').readFileSync(0)).version")
+          if [ "$PREVIOUS" = "$VERSION" ]; then
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           TAG="v${VERSION}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then

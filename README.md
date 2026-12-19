@@ -1,8 +1,10 @@
-# Xray Decky — VPN & Proxy Client for Steam Deck
+# Decky Xray Plus — VPN & Proxy Client for Steam Deck
 
 **English** · [Русский](README.ru.md) · [中文](README.zh-CN.md) · [فارسی](README.fa.md) · [Español](README.es.md)
 
 ![Xray Decky — VPN and proxy client for Steam Deck](site/public/assets/hero-banner-800w.png)
+
+> Independent continuation of [Xray Decky](https://github.com/VadimOnix/xray-decky) by VadimOnix. Plus adds a Chinese quick-access panel, editable routing rules, native Xray Hysteria2 and improved REALITY imports. The on-device name stays Xray Decky to keep existing settings. Install only one edition. Until the first Plus release, build a local ZIP with `pnpm run package:local`. The donation links below support the upstream author.
 
 Run a VPN on your Steam Deck — including Gaming Mode. Xray Decky is a
 [Decky Loader](https://wiki.deckbrew.xyz/) plugin: a full-featured
@@ -17,8 +19,8 @@ traffic stats included.
 - **Broad protocol & transport coverage** — imports **VLESS** (REALITY /
   XTLS-Vision), **VMess**, **Trojan** and **Shadowsocks** (incl. 2022 ciphers)
   over RAW/TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP and mKCP, with full TLS /
-  REALITY / uTLS-fingerprint parameters. **Hysteria2** and **TUIC** run on the
-  sing-box core, downloaded on demand. Your own **SOCKS5** proxy
+  REALITY / uTLS-fingerprint parameters. **Hysteria2** runs on Xray. **TUIC** uses
+  sing-box, downloaded on demand. Your own **SOCKS5** proxy
   (`socks://[user:pass@]host:port`) works too — no subscription needed.
 - **Multi-server profiles & subscriptions** — store many servers; import a
   subscription URL (base64 or plain-text link lists) and refresh it in place.
@@ -54,9 +56,9 @@ the system proxy.
 
 **Prerequisites:** Steam Deck with [Decky Loader](https://wiki.deckbrew.xyz/) installed.
 
-- **Desktop Mode (one-click, recommended):** Download [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/Install-Xray-Decky.desktop), set executable (Properties → Permissions), double-click to run. See [scripts/README.md](scripts/README.md).
-- **Konsole (install script):** `curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash`
-- **Archive (zip):** Download [latest release](https://github.com/VadimOnix/xray-decky/releases/latest) zip → Decky Loader → Settings → Developer → Install Plugin from URL → paste zip URL.
+- **Desktop Mode (one-click, recommended):** Download [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/Install-Xray-Decky.desktop), set executable (Properties → Permissions), double-click to run. See [scripts/README.md](scripts/README.md).
+- **Konsole (install script):** `curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash`
+- **Archive (zip):** Download [latest release](https://github.com/AreChen/decky-xray-plus/releases/latest) zip → Decky Loader → Settings → Developer → Install Plugin from URL → paste zip URL.
 
 The plugin is not published in the Decky Plugin Store — install it with the script or the release zip above.
 
@@ -70,9 +72,9 @@ Without TUN, the plugin falls back to SOCKS proxy mode, which works in Desktop M
 
 ### Prerequisites
 
-- Node.js v16.14+
+- Node.js 22.22.2+
 - pnpm v9 (mandatory)
-- Python 3.x
+- Python 3.11+
 - xray-core binary
 
 ### Setup
@@ -122,10 +124,13 @@ gaming session, a crypto donation keeps it going.
 
 ## License
 
-MIT — see LICENSE.
+MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Resources
 
+- [Changelog](CHANGELOG.md)
+- [Security policy](SECURITY.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Decky Loader](https://wiki.deckbrew.xyz/)
 - [xray-core](https://xtls.github.io/)
 - [Plugin spec](./specs/001-xray-vless-decky/spec.md)

@@ -6,6 +6,7 @@ import json
 from backend.src.config_parser import (
     build_profile_config,
     core_for_protocol,
+    core_rejection_reason,
     parse_share_link,
     parse_subscription,
     validate_share_link,
@@ -342,7 +343,7 @@ def test_hysteria2_preserves_xray_tls_and_port_hopping_options():
         "serverName": "cdn.example.com",
         "alpn": ["h3"],
         "allowInsecure": True,
-        "pinnedPeerCertSha256": "AA" * 32,
+        "pinnedPeerCertSha256": "aa" * 32,
         "verifyPeerCertByName": "cdn.example.com",
         "echConfigList": "ZWNoLWNvbmZpZw==",
     }
@@ -431,8 +432,10 @@ def test_subscription_invalid_payloads():
 def test_validate_accepts_all_supported_schemes():
     userinfo = base64.urlsafe_b64encode(b"aes-256-gcm:pw").decode().rstrip("=")
     for url in (
-        f"vless://{UUID_V4}@example.com:443",
-        "trojan://pw@example.com:443",
+        # VLESS/Trojan carry security=tls: xray-core refuses either protocol
+        # without transport security when the server is on a public address.
+        f"vless://{UUID_V4}@example.com:443?security=tls&sni=example.com",
+        "trojan://pw@example.com:443?security=tls&sni=example.com",
         f"ss://{userinfo}@example.com:8388",
         f"vmess://{_b64(json.dumps({'add': 'h.io', 'port': 443, 'id': UUID_V4}))}",
     ):
@@ -474,3 +477,146 @@ def test_build_profile_config_adds_metadata():
     assert isinstance(config["importedAt"], int)
     # The parsed dict is not mutated.
     assert "sourceUrl" not in parsed
+
+
+def test_vless_tls_parses_cert_pinning_params():
+    pin = "b" * 64
+    url = (
+        f"vless://{UUID_V4}@example.com:443"
+        f"?type=tcp&security=tls&sni=example.com&pcs={pin}"
+        "&vcn=a.example.com%2Cb.example.com#PIN"
+    )
+    profile = parse_share_link(url)
+    assert profile["tlsConfig"] == {
+        "serverName": "example.com",
+        "pinnedPeerCertSha256": pin,
+        "verifyPeerCertByName": "a.example.com,b.example.com",
+    }
+
+
+def test_vless_tls_accepts_long_form_cert_pinning_params():
+    pin = "C" * 64
+    url = (
+        f"vless://{UUID_V4}@example.com:443"
+        f"?type=tcp&security=tls&pinnedPeerCertSha256={pin}"
+        "&verifyPeerCertByName=a.example.com#PIN"
+    )
+    profile = parse_share_link(url)
+    assert profile["tlsConfig"]["pinnedPeerCertSha256"] == "c" * 64
+    assert profile["tlsConfig"]["verifyPeerCertByName"] == "a.example.com"
+
+
+def test_vless_tls_drops_malformed_cert_pins():
+    # xray-core refuses to start on a bad pin, so a malformed one must never
+    # reach the generated config.
+    good = "d" * 64
+    url = (
+        f"vless://{UUID_V4}@example.com:443"
+        f"?type=tcp&security=tls&pcs=nothex%2C{good}%2Cabc#PIN"
+    )
+    profile = parse_share_link(url)
+    assert profile["tlsConfig"]["pinnedPeerCertSha256"] == good
+
+
+def test_vless_tls_omits_cert_pinning_when_all_pins_are_malformed():
+    url = (
+        f"vless://{UUID_V4}@example.com:443"
+        "?type=tcp&security=tls&pcs=abc&vcn=%20#PIN"
+    )
+    profile = parse_share_link(url)
+    tls = profile.get("tlsConfig") or {}
+    assert "pinnedPeerCertSha256" not in tls
+    assert "verifyPeerCertByName" not in tls
+
+
+def _ss_link(method: str, host: str = "example.com") -> str:
+    userinfo = base64.urlsafe_b64encode(f"{method}:pw".encode()).decode().rstrip("=")
+    return f"ss://{userinfo}@{host}:8388#S"
+
+
+def test_removed_shadowsocks_ciphers_are_rejected_at_import():
+    for method in ("none", "plain"):
+        ok, error = validate_share_link(_ss_link(method))
+        assert ok is False
+        assert method in error
+        assert "aes-256-gcm" in error
+
+
+def test_supported_shadowsocks_ciphers_still_import():
+    for method in ("aes-256-gcm", "chacha20-ietf-poly1305"):
+        assert validate_share_link(_ss_link(method)) == (True, None)
+
+
+def test_vless_without_transport_security_to_public_address_is_rejected():
+    for host in ("example.com", "1.2.3.4", "8.8.8.8"):
+        ok, error = validate_share_link(
+            f"vless://{UUID_V4}@{host}:443?type=tcp&security=none#A"
+        )
+        assert ok is False, host
+        assert "VLESS" in error and "TLS" in error
+
+
+def test_trojan_without_tls_to_public_address_is_rejected():
+    ok, error = validate_share_link(
+        "trojan://pw@example.com:443?type=tcp&security=none#A"
+    )
+    assert ok is False
+    assert "TROJAN" in error
+
+
+def test_no_transport_security_is_allowed_on_private_addresses():
+    # Matches what xray-core counts as private (geoip/geosite private).
+    for host in ("192.168.1.5", "10.0.0.5", "127.0.0.1", "nas.local", "box.lan",
+                 "srv.internal", "myserver", "x.y.local"):
+        assert validate_share_link(
+            f"vless://{UUID_V4}@{host}:443?type=tcp&security=none#A"
+        ) == (True, None), host
+
+
+def test_transport_security_keeps_public_addresses_importable():
+    assert validate_share_link(
+        f"vless://{UUID_V4}@example.com:443?type=tcp&security=tls&sni=example.com#A"
+    ) == (True, None)
+    assert validate_share_link(
+        f"vless://{UUID_V4}@1.2.3.4:443?type=tcp&security=reality"
+        "&pbk=PUB&sid=ab&sni=example.com&fp=chrome#A"
+    ) == (True, None)
+
+
+def test_singbox_protocols_are_not_judged_by_xray_rules():
+    # hysteria2/tuic run on sing-box, which has none of these restrictions.
+    assert core_rejection_reason(
+        {"core": "sing-box", "protocol": "hysteria2", "address": "example.com"}
+    ) is None
+
+
+def test_vmess_and_socks_without_tls_are_unaffected():
+    for profile in (
+        {"protocol": "vmess", "address": "example.com", "security": "none"},
+        {"protocol": "socks", "address": "example.com", "security": "none"},
+    ):
+        assert core_rejection_reason(profile) is None
+
+
+def test_legacy_ss_with_bracketed_ipv6_parses_cleanly():
+    raw = base64.b64encode(b"aes-256-gcm:pw@[2001:db8::1]:8388").decode()
+    profile = parse_share_link(f"ss://{raw}#V6SS")
+    assert profile is not None
+    assert profile["protocol"] == "shadowsocks"
+    assert profile["address"] == "2001:db8::1"
+    assert profile["port"] == 8388
+
+
+def test_validate_share_link_checks_core_rejection_on_base64_subscription():
+    bad_vless = f"vless://{UUID_V4}@example.com:443?type=tcp&security=none#Bad"
+    good_vless = f"vless://{UUID_V4}@example.com:443?type=tcp&security=tls#Good"
+
+    # All nodes rejected -> (False, reason)
+    ok, err = validate_share_link(_b64(bad_vless))
+    assert ok is False
+    assert err and "VLESS" in err
+
+    # Mixed subscription -> (True, None) because at least one node is compatible
+    ok_mixed, err_mixed = validate_share_link(_b64(f"{bad_vless}\n{good_vless}"))
+    assert (ok_mixed, err_mixed) == (True, None)
+

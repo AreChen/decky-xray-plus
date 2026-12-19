@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.hoisted(() => vi.stubGlobal('navigator', { language: 'en-US' }));
 import { t } from '../../src/utils/i18n';
 
 /**
@@ -53,8 +54,15 @@ describe('language detection', () => {
     }
   });
 
-  it('falls back to English for every other locale', async () => {
-    for (const locale of ['en-US', 'de', 'zh-CN', '']) {
+  it.each(['zh', 'zh-CN', 'zh-Hans', 'zh-TW'])('uses Chinese for %s', async (locale) => {
+    const mod = await importWithLocale(locale);
+    expect(mod.LANG).toBe('zh');
+    expect(mod.t('status.connected')).toBe('已连接');
+    expect(mod.t('tun.activeOn', { iface: 'xray0' })).toContain('xray0');
+  });
+
+  it('falls back to English for unsupported locales', async () => {
+    for (const locale of ['en-US', 'de', '']) {
       const mod = await importWithLocale(locale);
       expect(mod.LANG).toBe('en');
     }
@@ -63,6 +71,32 @@ describe('language detection', () => {
   it('translates through the Russian dictionary once ru is detected', async () => {
     const mod = await importWithLocale('ru-RU');
     expect(mod.t('status.connected')).toBe('Подключено');
+  });
+});
+
+describe('server latency controls', () => {
+  it.each([
+    {
+      locale: 'en-US',
+      labels: ['Ping', 'Ping All', 'Select a server to ping'],
+      errors: ['Latency test failed. Please try again.', 'Could not refresh server results.'],
+    },
+    {
+      locale: 'ru-RU',
+      labels: ['Пинг', 'Пинговать все', 'Выберите сервер для проверки'],
+      errors: [
+        'Не удалось проверить задержку. Повторите попытку.',
+        'Не удалось обновить результаты серверов.',
+      ],
+    },
+  ])('provides action labels and errors for $locale', async ({ locale, labels, errors }) => {
+    const mod = await importWithLocale(locale);
+    expect(
+      ['servers.ping', 'servers.pingAll', 'servers.pingSelect'].map((key) => mod.t(key))
+    ).toEqual(labels);
+    expect(['servers.pingFailed', 'servers.refreshFailed'].map((key) => mod.t(key))).toEqual(
+      errors
+    );
   });
 });
 
@@ -91,6 +125,7 @@ describe('source contracts', () => {
 
     const en = keysOf('en');
     const ru = keysOf('ru');
+    expect(keysOf('zh').sort()).toEqual([...en].sort());
     expect(en.length).toBeGreaterThan(50);
     expect(new Set(en).size, 'duplicate keys in the EN dictionary').toBe(en.length);
     expect(new Set(ru).size, 'duplicate keys in the RU dictionary').toBe(ru.length);

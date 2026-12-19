@@ -22,6 +22,8 @@ from urllib.parse import urlparse
 PROFILES_KEY = "profiles"
 LEGACY_KEY = "vlessConfig"
 SCHEMA_VERSION = 2
+MAX_PROFILES = 500
+MAX_SUBSCRIPTION_NAME_LEN = 128
 
 
 def _derive_sub_name(url: Optional[str]) -> str:
@@ -42,6 +44,11 @@ class ProfileStore:
 
     def __init__(self, settings) -> None:
         self._settings = settings
+
+    @property
+    def settings(self):
+        """Read-only access to the backing SettingsManager."""
+        return self._settings
 
     # ----- persistence helpers -----
 
@@ -111,6 +118,8 @@ class ProfileStore:
     def add(self, profile: Dict[str, Any], *, make_active: bool = True) -> str:
         """Append a profile; returns its id."""
         data = self._load()
+        if len(data["items"]) >= MAX_PROFILES:
+            raise ValueError(f"Profile limit reached ({MAX_PROFILES})")
         item = dict(profile)
         item["id"] = _new_id()
         data["items"].append(item)
@@ -238,9 +247,14 @@ class ProfileStore:
         # A scheduled-refresh interval is a per-subscription preference; keep it
         # across a refresh of the same URL (a refresh must not disable itself).
         kept_interval = existing.get("refreshIntervalHours", 0) if same_url else 0
+        raw_name = (
+            (name.strip()[:MAX_SUBSCRIPTION_NAME_LEN] if isinstance(name, str) else "")
+            or kept_name
+            or _derive_sub_name(url)
+        )
         data["subscription"] = {
             "url": url,
-            "name": name or kept_name or _derive_sub_name(url),
+            "name": raw_name[:MAX_SUBSCRIPTION_NAME_LEN],
             "updatedAt": int(time.time()),
             "nodeCount": node_count,
             "userinfo": userinfo,
@@ -254,9 +268,8 @@ class ProfileStore:
         subscription = data.get("subscription")
         if not isinstance(subscription, dict):
             return False
-        subscription["name"] = name.strip() or _derive_sub_name(
-            subscription.get("url")
-        )
+        cleaned = name.strip()[:MAX_SUBSCRIPTION_NAME_LEN]
+        subscription["name"] = cleaned or _derive_sub_name(subscription.get("url"))
         self._save(data)
         return True
 
@@ -301,10 +314,20 @@ class ProfileStore:
 
     def set_latency(self, profile_id: str, latency_ms: Optional[int]) -> None:
         """Record a latency measurement (None = unreachable)."""
+        self.set_latencies({profile_id: latency_ms})
+
+    def set_latencies(self, results: Dict[str, Optional[int]]) -> None:
+        """Record latency measurements for many profiles in a single disk commit."""
+        if not results:
+            return
         data = self._load()
+        now = int(time.time())
+        changed = False
         for item in data["items"]:
-            if item.get("id") == profile_id:
-                item["latencyMs"] = latency_ms
-                item["latencyTestedAt"] = int(time.time())
-                break
-        self._save(data)
+            pid = item.get("id")
+            if pid in results:
+                item["latencyMs"] = results[pid]
+                item["latencyTestedAt"] = now
+                changed = True
+        if changed:
+            self._save(data)

@@ -41,7 +41,7 @@ fetch_one() {
   fi
 
   temporary="$(mktemp "$TARGET_DIR/.${filename}.XXXXXX.tmp")"
-  if ! curl -sSL -f --connect-timeout 20 --max-time 300 \
+  if ! curl -q -sSL -f --proto =https --max-filesize 33554432 --connect-timeout 20 --max-time 300 \
       -o "$temporary" "$BASE_URL/$branch/$filename"; then
     rm -f -- "$temporary"
     echo "Failed to download $filename" >&2
@@ -57,11 +57,8 @@ fetch_one() {
 
 valid_rule_set() {
   local path="$1"
-  [[ -s "$path" ]] || return 1
-  if head -c 256 "$path" | grep -Eiq '^[[:space:]]*(<html|<!doctype|\{"error)'; then
-    return 1
-  fi
-  return 0
+  [[ -f "$path" && "$(wc -c < "$path")" -ge 8 && "$(head -c 3 "$path")" == SRS ]]
+
 }
 
 for filename in "${GEOIP_FILES[@]}"; do

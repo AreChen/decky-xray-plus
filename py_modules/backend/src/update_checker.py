@@ -8,6 +8,7 @@ is an anonymous GET to the public GitHub releases API, made only when
 explicitly requested from the admin panel.
 """
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import aiohttp
 
 from backend.src import singbox_downloader, xray_downloader
-from backend.src.net_env import client_ssl_context
+from backend.src.net_env import client_ssl_context, read_capped
 
 _RELEASE_API = "https://api.github.com/repos/{repo}/releases/latest"
 _REQUEST_TIMEOUT = 10
@@ -24,7 +25,7 @@ _REQUEST_TIMEOUT = 10
 _MAX_BODY_BYTES = 1 * 1024 * 1024
 
 # The plugin's own GitHub repository (releases are published here).
-PLUGIN_REPO = "VadimOnix/xray-decky"
+PLUGIN_REPO = "AreChen/decky-xray-plus"
 # py_modules/backend/src -> plugin root
 _PACKAGE_JSON = Path(__file__).resolve().parents[3] / "package.json"
 
@@ -97,7 +98,7 @@ async def _fetch_latest_tag(
         ) as resp:
             if resp.status != 200:
                 return None
-            raw = await resp.content.read(_MAX_BODY_BYTES + 1)
+            raw = await read_capped(resp.content, _MAX_BODY_BYTES)
             if len(raw) > _MAX_BODY_BYTES:
                 return None
             data = json.loads(raw.decode("utf-8", "replace"))
@@ -122,27 +123,25 @@ def _entry(
     }
 
 
-async def check_core_updates(
+def _core_specs() -> List[Tuple[str, str, str, str]]:
+    specs: List[Tuple[str, str, str, str]] = []
+    xray_ver = xray_downloader.pinned_version()
+    if xray_ver:
+        specs.append(
+            ("xray-core", "core", xray_downloader.pinned_repo(), xray_ver)
+        )
+    singbox_ver = singbox_downloader.pinned_version()
+    if singbox_ver:
+        specs.append(
+            ("sing-box", "core", singbox_downloader.pinned_repo(), singbox_ver)
+        )
+    return specs
+
+
+async def _check_specs(
+    specs: List[Tuple[str, str, str, str]],
     session: Optional[aiohttp.ClientSession] = None,
 ) -> List[Dict[str, Any]]:
-    """Check the bundled cores against their latest GitHub releases.
-
-    Returns one entry per core with its pinned ``current`` version, the fetched
-    ``latest`` tag (None when the check failed) and an ``updateAvailable`` flag.
-    """
-    cores = [
-        (
-            "xray-core",
-            xray_downloader.pinned_repo(),
-            xray_downloader.pinned_version(),
-        ),
-        (
-            "sing-box",
-            singbox_downloader.pinned_repo(),
-            singbox_downloader.pinned_version(),
-        ),
-    ]
-
     owns_session = session is None
     if owns_session:
         # Pinned trust store — the sandbox's CA variables verify nothing.
@@ -150,40 +149,32 @@ async def check_core_updates(
             connector=aiohttp.TCPConnector(ssl=client_ssl_context())
         )
     try:
-        results = []
-        for name, repo, current in cores:
-            latest = await _fetch_latest_tag(session, repo)
-            results.append(_entry(name, "core", repo, current, latest))
-        return results
+        tags = await asyncio.gather(
+            *(_fetch_latest_tag(session, repo) for _, _, repo, _ in specs)
+        )
+        return [
+            _entry(name, kind, repo, current, latest)
+            for (name, kind, repo, current), latest in zip(specs, tags)
+        ]
     finally:
         if owns_session:
             await session.close()
+
+
+async def check_core_updates(
+    session: Optional[aiohttp.ClientSession] = None,
+) -> List[Dict[str, Any]]:
+    """Check the bundled cores against their latest GitHub releases concurrently."""
+    return await _check_specs(_core_specs(), session=session)
 
 
 async def check_updates(
     session: Optional[aiohttp.ClientSession] = None,
 ) -> List[Dict[str, Any]]:
-    """Check the plugin and the bundled cores against their latest releases.
-
-    The plugin entry comes first (when its version is readable), followed by
-    the core entries from :func:`check_core_updates`.
-    """
-    owns_session = session is None
-    if owns_session:
-        # Pinned trust store — the sandbox's CA variables verify nothing.
-        session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(ssl=client_ssl_context())
-        )
-    try:
-        results: List[Dict[str, Any]] = []
-        current = plugin_version()
-        if current:
-            latest = await _fetch_latest_tag(session, PLUGIN_REPO)
-            results.append(
-                _entry("xray-decky", "plugin", PLUGIN_REPO, current, latest)
-            )
-        results.extend(await check_core_updates(session=session))
-        return results
-    finally:
-        if owns_session:
-            await session.close()
+    """Check the plugin and bundled cores concurrently, plugin first."""
+    specs: List[Tuple[str, str, str, str]] = []
+    current = plugin_version()
+    if current:
+        specs.append(("xray-decky", "plugin", PLUGIN_REPO, current))
+    specs.extend(_core_specs())
+    return await _check_specs(specs, session=session)

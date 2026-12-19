@@ -256,7 +256,7 @@ def test_unsupported_protocol_raises():
 
 def test_sniffing_and_private_bypass_always_present():
     config = _build(
-        {"protocol": "vless", "uuid": UUID, "address": "h.io", "port": 443}
+        {"protocol": "vless", "uuid": UUID, "address": "1.2.3.4", "port": 443}
     )
     for inbound in config["inbounds"]:
         if inbound["tag"] == "api":
@@ -271,6 +271,55 @@ def test_sniffing_and_private_bypass_always_present():
     assert rules[0] == {"type": "field", "inboundTag": ["api"], "outboundTag": "api"}
     assert rules[1]["ip"] == ["geoip:private"]
     assert rules[1]["outboundTag"] == "direct"
+    # IP-literal non-TUN profile needs no dns/bootstrap section, but still marks proxy.
+    assert "dns" not in config
+    assert _proxy_outbound(config)["streamSettings"]["sockopt"] == {"mark": 0x5852}
+
+
+def test_domain_server_emits_marked_bootstrap_dns_with_skip_fallback(monkeypatch):
+    monkeypatch.setattr(
+        "backend.src.xray_manager.system_bootstrap_dns",
+        lambda: ["192.168.1.1", "9.9.9.9"],
+    )
+    config = _build(
+        {"protocol": "vless", "uuid": UUID, "address": "vpn.example.com", "port": 443}
+    )
+    assert _proxy_outbound(config)["streamSettings"]["sockopt"] == {
+        "mark": 0x5852,
+        "domainStrategy": "UseIP",
+    }
+    bootstrap = next(o for o in config["outbounds"] if o["tag"] == "bootstrap")
+    assert bootstrap["protocol"] == "freedom"
+    assert bootstrap["streamSettings"]["sockopt"] == {"mark": 0x5852}
+
+    dns_servers = config["dns"]["servers"]
+    assert dns_servers[0] == {
+        "address": "192.168.1.1",
+        "domains": ["full:vpn.example.com"],
+        "skipFallback": True,
+        "tag": "dns-direct",
+    }
+    assert dns_servers[1] == {
+        "address": "9.9.9.9",
+        "domains": ["full:vpn.example.com"],
+        "skipFallback": True,
+        "tag": "dns-direct",
+    }
+    assert {"address": "1.1.1.1", "tag": "dns-proxy"} in dns_servers
+    assert {"address": "8.8.8.8", "tag": "dns-proxy"} in dns_servers
+
+    rules = config["routing"]["rules"]
+    assert rules[0] == {"type": "field", "inboundTag": ["api"], "outboundTag": "api"}
+    assert rules[1] == {
+        "type": "field",
+        "inboundTag": ["dns-direct"],
+        "outboundTag": "bootstrap",
+    }
+    assert rules[2] == {
+        "type": "field",
+        "inboundTag": ["dns-proxy"],
+        "outboundTag": "proxy",
+    }
 
 
 def test_stats_service_enabled():
@@ -286,22 +335,47 @@ def test_stats_service_enabled():
     assert api_inbound["protocol"] == "dokodemo-door"
 
 
-def test_tun_mode_adds_inbound_rule_and_sockopt():
+def test_direct_outbound_uses_sockopt_domain_strategy():
+    config = _build(
+        {"protocol": "vless", "uuid": UUID, "address": "h.io", "port": 443}
+    )
+    direct = next(o for o in config["outbounds"] if o["tag"] == "direct")
+    assert direct["protocol"] == "freedom"
+    assert direct["settings"] == {}
+    assert direct["streamSettings"]["sockopt"] == {"domainStrategy": "UseIP"}
+    assert "mark" not in direct["streamSettings"]["sockopt"]
+
+
+def test_tun_mode_adds_inbound_rule_and_sockopt(monkeypatch):
+    monkeypatch.setattr(
+        "backend.src.xray_manager.system_bootstrap_dns", lambda: ["192.168.1.1"]
+    )
     config = _build(
         {"protocol": "vless", "uuid": UUID, "address": "h.io", "port": 443},
         tun_mode=True,
         outbound_interface="wlan0",
     )
-    protocols = [i["protocol"] for i in config["inbounds"]]
-    assert "tun" in protocols
-    tun_rules = [
-        r
-        for r in config["routing"]["rules"]
-        if r.get("inboundTag") == ["tun"] and r.get("port") is None
-    ]
-    assert tun_rules and tun_rules[0]["outboundTag"] == "proxy"
+    tun_inbound = next(i for i in config["inbounds"] if i["protocol"] == "tun")
+    assert tun_inbound["tag"] == "tun"
+    assert tun_inbound["settings"] == {"name": "xray0"}
     stream = _proxy_outbound(config)["streamSettings"]
-    assert stream["sockopt"] == {"interface": "wlan0"}
+    assert stream["sockopt"] == {
+        "mark": 0x5852,
+        "interface": "wlan0",
+        "domainStrategy": "UseIP",
+    }
+    # direct outbound binds physical interface in TUN mode, intentionally WITHOUT fwmark.
+    direct = next(o for o in config["outbounds"] if o["tag"] == "direct")
+    assert direct["streamSettings"]["sockopt"] == {
+        "domainStrategy": "UseIP",
+        "interface": "wlan0",
+    }
+    bootstrap = next(o for o in config["outbounds"] if o["tag"] == "bootstrap")
+    assert bootstrap["streamSettings"]["sockopt"] == {
+        "mark": 0x5852,
+        "interface": "wlan0",
+    }
+    assert any(o == {"protocol": "dns", "tag": "dns-out"} for o in config["outbounds"])
 
 
 def test_tun_inbound_names_the_interface_tun_manager_waits_for():
@@ -321,31 +395,45 @@ def test_tun_mode_binds_direct_outbound_to_physical_interface():
         outbound_interface="wlan0",
     )
     direct = next(outbound for outbound in config["outbounds"] if outbound["tag"] == "direct")
-    assert direct["streamSettings"]["sockopt"] == {"interface": "wlan0"}
+    assert direct["streamSettings"]["sockopt"] == {"interface": "wlan0", "domainStrategy": "UseIP"}
 
 
-def test_tun_rule_comes_after_private_bypass():
+def test_tun_dns_and_catchall_rule_precedence(monkeypatch):
     """
-    Rules are first-match. The TUN catch-all must sit BEHIND the
-    private-IP bypass, or LAN traffic and DNS queries to the home router
-    get sent into the tunnel and die — no internet while connected
-    (the v1 TUN bug that came back with the stats API rule).
+    Rules are first-match:
+    - Private port-53 on TUN -> dns-out (BEFORE geoip:private -> direct!)
+    - Public port-53 on TUN -> proxy (BEFORE geoip:private -> direct!)
+    - geoip:private -> direct
+    - TUN catch-all -> proxy (AFTER geoip:private -> direct!)
     """
+    monkeypatch.setattr(
+        "backend.src.xray_manager.system_bootstrap_dns", lambda: ["192.168.1.1"]
+    )
     config = _build(
         {"protocol": "vless", "uuid": UUID, "address": "h.io", "port": 443},
         tun_mode=True,
         outbound_interface="wlan0",
     )
     rules = config["routing"]["rules"]
-    private_idx = next(
-        i for i, r in enumerate(rules) if r.get("ip") == ["geoip:private"]
+    priv_dns_idx = rules.index(
+        {
+            "type": "field",
+            "inboundTag": ["tun"],
+            "port": 53,
+            "ip": ["geoip:private"],
+            "outboundTag": "dns-out",
+        }
     )
-    tun_idx = next(
-        i
-        for i, r in enumerate(rules)
-        if r.get("inboundTag") == ["tun"] and r.get("port") is None
+    pub_dns_idx = rules.index(
+        {"type": "field", "inboundTag": ["tun"], "port": 53, "outboundTag": "proxy"}
     )
-    assert private_idx < tun_idx
+    private_idx = rules.index(
+        {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"}
+    )
+    tun_catchall_idx = rules.index(
+        {"type": "field", "inboundTag": ["tun"], "outboundTag": "proxy"}
+    )
+    assert priv_dns_idx < pub_dns_idx < private_idx < tun_catchall_idx
 
 
 def test_tun_mode_hijacks_dns_and_preserves_direct_domain_rules():
@@ -371,13 +459,10 @@ def test_tun_mode_hijacks_dns_and_preserves_direct_domain_rules():
         "domain:steampipe.akamaized.net",
         "domain:steamcdn-a.akamaihd.net",
     }.issubset(steam_rule["domain"])
-    assert config["dns"] == {
-        "servers": [
-            {"address": "fakedns", "domains": steam_rule["domain"]},
-            "localhost",
-        ],
-        "queryStrategy": "UseIPv4",
-    }
+    servers = config["dns"]["servers"]
+    assert servers[0] == {"address": "fakedns", "domains": steam_rule["domain"]}
+    assert servers[-1]["tag"] == "dns-proxy"
+    assert "localhost" not in servers
     assert config["fakedns"] == {
         "ipPool": "198.18.0.0/15",
         "poolSize": 65535,
@@ -387,7 +472,7 @@ def test_tun_mode_hijacks_dns_and_preserves_direct_domain_rules():
     rules = config["routing"]["rules"]
     dns_idx = next(i for i, rule in enumerate(rules) if rule.get("port") == 53)
     private_idx = next(
-        i for i, rule in enumerate(rules) if rule.get("ip") == ["geoip:private"]
+        i for i, rule in enumerate(rules) if rule.get("ip") == ["geoip:private"] and rule.get("outboundTag") == "direct"
     )
     tun_idx = next(
         i
@@ -396,6 +481,7 @@ def test_tun_mode_hijacks_dns_and_preserves_direct_domain_rules():
     )
     assert rules[dns_idx] == {
         "type": "field",
+        "ip": ["geoip:private"],
         "inboundTag": ["tun"],
         "port": 53,
         "outboundTag": "dns-out",
@@ -444,7 +530,7 @@ def test_tun_mode_still_hijacks_dns_without_fake_dns_when_no_direct_domain_rule(
         ],
     )
 
-    assert config["dns"] == {"servers": ["localhost"], "queryStrategy": "UseIPv4"}
+    assert {server["tag"] for server in config["dns"]["servers"]} == {"dns-direct", "dns-proxy"}
     assert "fakedns" not in config
     for inbound in config["inbounds"]:
         if inbound["tag"] != "api":
@@ -596,7 +682,8 @@ def test_route_rules_empty_leaves_no_user_rules():
     rules = config["routing"]["rules"]
     # api -> api, geoip:private -> direct, then the built-in inbound rules.
     assert rules[0]["inboundTag"] == ["api"]
-    assert rules[1]["ip"] == ["geoip:private"]
+    assert [r["outboundTag"] for r in rules[:4]] == ["api", "bootstrap", "proxy", "direct"]
+    assert rules[3]["ip"] == ["geoip:private"]
     assert not any(
         rule.get("outboundTag") == "block" for rule in rules
     ), "block tag should not appear without reject rule"
@@ -738,3 +825,42 @@ def test_generate_config_accepts_route_rules_kwarg(tmp_path):
         assert user["outboundTag"] == "direct"
     finally:
         os.unlink(config_file)
+
+
+def _tls_stream(tls_config):
+    profile = {
+        "protocol": "vless",
+        "uuid": UUID,
+        "address": "example.com",
+        "port": 443,
+        "network": "tcp",
+        "security": "tls",
+        "tlsConfig": tls_config,
+    }
+    return _proxy_outbound(_build(profile))["streamSettings"]
+
+
+def test_allow_insecure_is_never_emitted_into_the_xray_config():
+    # xray-core removed the key and refuses to load a config that still has it,
+    # which would take down the core for every profile, not just this one.
+    stream = _tls_stream({"serverName": "example.com", "allowInsecure": True})
+    assert "allowInsecure" not in stream["tlsSettings"]
+    assert stream["tlsSettings"]["serverName"] == "example.com"
+
+
+def test_pinned_peer_cert_sha256_is_forwarded():
+    pin = "a" * 64
+    stream = _tls_stream({"serverName": "example.com", "pinnedPeerCertSha256": pin})
+    assert stream["tlsSettings"]["pinnedPeerCertSha256"] == pin
+
+
+def test_verify_peer_cert_by_name_is_forwarded():
+    stream = _tls_stream(
+        {"serverName": "example.com", "verifyPeerCertByName": "a.example.com"}
+    )
+    assert stream["tlsSettings"]["verifyPeerCertByName"] == "a.example.com"
+
+
+def test_tls_settings_stay_minimal_without_pinning():
+    stream = _tls_stream({"serverName": "example.com"})
+    assert stream["tlsSettings"] == {"serverName": "example.com"}

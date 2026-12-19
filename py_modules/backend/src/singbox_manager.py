@@ -12,17 +12,26 @@ through the same start/stop/is_running surface.
 """
 
 import asyncio
-import json
 import os
-import tempfile
 from pathlib import Path
+from .singbox_rules import rule_set_definitions, rule_set_tag
 from typing import Any, Dict, List, Optional
 
-from .singbox_rules import rule_set_definitions, rule_set_tag
+from .core_process import (
+    PipeDrainer,
+    remove_config_file,
+    write_private_config,
+)
+from .net_env import (
+    PROXY_FWMARK,
+    TUN_DNS_TARGET,
+    TUN_INTERFACE,
+    is_ip_literal,
+    system_bootstrap_dns,
+)
 
 SOCKS_PORT = 10808
 HTTP_PORT = 10809
-TUN_INTERFACE = "xray0"
 
 
 def _tls_block(profile: Dict[str, Any]) -> Dict[str, Any]:
@@ -93,24 +102,22 @@ def build_singbox_config(
     Args:
         profile: Parsed profile with ``core == "sing-box"``.
         tun_mode: Whether to add the TUN inbound (system-wide routing).
-        outbound_interface: Physical interface to bind the proxy outbound to
-            in TUN mode, so proxy traffic bypasses the tunnel (avoids a loop).
-        route_rules: User-editable routing rules (see backend.src.route_rules).
-            Applied between the LAN bypass and the catch-all ``final``.
-        rule_set_dir: Directory containing the local binary ``.srs`` files.
-            When omitted, use the package-local ``srss`` directory; the main
-            runtime passes the packaged or repaired absolute directory.
+        outbound_interface: Physical interface to bind proxy & direct outbounds
+            to in TUN mode, so traffic bypasses the tunnel (avoids loops).
 
     Returns:
         sing-box configuration dictionary.
     """
-    if route_rules is None:
-        route_rules = []
     proxy = _proxy_outbound(profile)
+    proxy["routing_mark"] = PROXY_FWMARK
     if tun_mode and outbound_interface:
         proxy["bind_interface"] = outbound_interface
 
-    inbounds = [
+    direct: Dict[str, Any] = {"type": "direct", "tag": "direct"}
+    if tun_mode and outbound_interface:
+        direct["bind_interface"] = outbound_interface
+
+    inbounds: List[Dict[str, Any]] = [
         {
             "type": "socks",
             "tag": "socks-in",
@@ -141,57 +148,102 @@ def build_singbox_config(
             }
         )
 
-    # Build route.rules in the right order. Order matters in sing-box:
-    # first-match wins, so the LAN safety bypass MUST sit ahead of user rules.
-    rules: List[Dict[str, Any]] = [
-        {"ip_is_private": True, "outbound": "direct"},
-    ]
-    for rule in route_rules:
+    user_rules = route_rules or []
+    route_rules = []
+    if tun_mode:
+        route_rules.extend(
+            [
+                {
+                    "inbound": ["tun-in"],
+                    "port": 53,
+                    "ip_is_private": True,
+                    "action": "hijack-dns",
+                },
+                {
+                    "inbound": ["tun-in"],
+                    "port": 53,
+                    "outbound": "proxy",
+                },
+            ]
+        )
+    route_rules.append({"ip_is_private": True, "outbound": "direct"})
+
+    route: Dict[str, Any] = {
+        "rules": route_rules,
+        "final": "proxy",
+    }
+
+    required_tags = set()
+    for rule in user_rules:
         if not rule.get("enabled", True):
             continue
         action = rule.get("action")
-        target = {
-            "proxy": "proxy",
-            "direct": "direct",
-            "reject": "block",
-        }.get(action)
-        if target is None:
+        if action not in ("proxy", "direct", "reject"):
             continue
         match = rule.get("match") or {}
-        m_type = match.get("type")
         value = match.get("value", "")
-        if m_type == "domain":
-            rules.append({"domain": [value], "outbound": target})
-        elif m_type == "ip":
-            rules.append({"ip_cidr": [value], "outbound": target})
-        elif m_type == "geosite":
-            rules.append({"rule_set": [rule_set_tag(value)], "outbound": target})
-        elif m_type == "geoip":
-            rules.append({"rule_set": [rule_set_tag(value)], "outbound": target})
-
-    # Outbound "block" is built-in in sing-box, so we don't need to add one.
-    direct: Dict[str, Any] = {"type": "direct", "tag": "direct"}
-    if tun_mode and outbound_interface:
-        # The TUN manager installs xray0 as the preferred default route. A
-        # direct connection must bind to the physical interface or it loops
-        # back into the sing-box TUN inbound instead of reaching the network.
-        direct["bind_interface"] = outbound_interface
-
-    outbounds: List[Dict[str, Any]] = [proxy, direct]
+        kind = match.get("type")
+        if kind in ("geoip", "geosite"):
+            tag = rule_set_tag(value)
+            required_tags.add(tag)
+            condition = {"rule_set": [tag]}
+        elif kind == "domain":
+            prefix, _, pattern = value.partition(":")
+            field = {
+                "domain": "domain_suffix", "full": "domain",
+                "regexp": "domain_regex", "keyword": "domain_keyword",
+            }.get(prefix)
+            condition = {field: [pattern]} if field and pattern else {"domain": [value]}
+        elif kind == "ip":
+            condition = {"ip_cidr": [value]}
+        else:
+            continue
+        if action == "reject":
+            condition["action"] = "reject"
+        else:
+            condition["outbound"] = action
+        route_rules.append(condition)
+    if required_tags:
+        definitions = rule_set_definitions(rule_set_dir or Path(__file__).resolve().parent / "srss")
+        route["rule_set"] = [item for item in definitions if item["tag"] in required_tags]
+        if len(route["rule_set"]) != len(required_tags):
+            raise ValueError("Unsupported sing-box rule set")
 
     config: Dict[str, Any] = {
         "log": {"level": "warn"},
         "inbounds": inbounds,
-        "outbounds": outbounds,
-        "route": {
-            "rules": rules,
-            "rule_set": rule_set_definitions(
-                rule_set_dir
-                or Path(__file__).resolve().parent / "srss"
-            ),
-            "final": "proxy",
-        },
+        "outbounds": [proxy, direct],
+        "route": route,
     }
+
+    address = profile.get("address")
+    needs_dns = bool(tun_mode or not is_ip_literal(address))
+    if needs_dns:
+        bootstrap_ip = system_bootstrap_dns()[0]
+        dns_direct: Dict[str, Any] = {
+            "type": "udp",
+            "tag": "dns-direct",
+            "server": bootstrap_ip,
+            "routing_mark": PROXY_FWMARK,
+        }
+        if tun_mode and outbound_interface:
+            dns_direct["bind_interface"] = outbound_interface
+        dns_servers: List[Dict[str, Any]] = [dns_direct]
+        if tun_mode:
+            dns_servers.append(
+                {
+                    "type": "udp",
+                    "tag": "dns-remote",
+                    "server": TUN_DNS_TARGET,
+                    "detour": "proxy",
+                }
+            )
+        config["dns"] = {
+            "servers": dns_servers,
+            "final": "dns-remote" if tun_mode else "dns-direct",
+        }
+        route["default_domain_resolver"] = "dns-direct"
+
     return config
 
 
@@ -215,6 +267,8 @@ class SingBoxManager:
         self.config_file: Optional[str] = None
         self.process: Optional[asyncio.subprocess.Process] = None
         self.process_id: Optional[int] = None
+        self._stdout_drainer: Optional[PipeDrainer] = None
+        self._stderr_drainer: Optional[PipeDrainer] = None
 
     def generate_config(
         self,
@@ -224,29 +278,38 @@ class SingBoxManager:
         route_rules: Optional[List[Dict[str, Any]]] = None,
         rule_set_dir: Optional[Path | str] = None,
     ) -> str:
-        """Write a sing-box config to a temp file and return its path.
-
-        ``route_rules`` is threaded through to :func:`build_singbox_config` so
-        a PUT to the admin API is reflected on the next generated config.
-        """
-        config_dir = tempfile.gettempdir()
-        config_file = os.path.join(config_dir, f"singbox-config-{os.getpid()}.json")
-        selected_rule_set_dir = rule_set_dir or self.rule_set_dir
+        """Write a sing-box config to a private 0o600 file and return its path."""
+        if self.config_file and not self.is_running():
+            remove_config_file(self.config_file)
+            self.config_file = None
+        if rule_set_dir:
+            self.rule_set_dir = str(Path(rule_set_dir).expanduser().resolve())
         config = build_singbox_config(
-            profile,
-            tun_mode,
-            outbound_interface,
-            route_rules=route_rules,
-            rule_set_dir=selected_rule_set_dir,
+            profile, tun_mode, outbound_interface, route_rules, self.rule_set_dir
         )
-        with open(config_file, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=2)
+        config_file = write_private_config("singbox", config)
         self.config_file = config_file
-        if selected_rule_set_dir:
-            self.rule_set_dir = str(
-                Path(selected_rule_set_dir).expanduser().resolve()
-            )
         return config_file
+
+    async def _cleanup_drainers(self) -> None:
+        drainers = [
+            d for d in (self._stdout_drainer, self._stderr_drainer) if d is not None
+        ]
+        self._stdout_drainer = None
+        self._stderr_drainer = None
+        if drainers:
+            await asyncio.gather(
+                *(d.cancel() for d in drainers), return_exceptions=True
+            )
+
+    async def _cleanup_failed_start(self, config_file: Optional[str]) -> None:
+        await self._cleanup_drainers()
+        remove_config_file(config_file)
+        if self.config_file and self.config_file != config_file:
+            remove_config_file(self.config_file)
+        self.process = None
+        self.process_id = None
+        self.config_file = None
 
     async def start(self, config_file: str) -> Dict[str, Any]:
         """
@@ -258,12 +321,14 @@ class SingBoxManager:
         """
         try:
             if not os.path.exists(self.binary_path):
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"sing-box binary not found at {self.binary_path}",
                     "errorCode": "BINARY_NOT_FOUND",
                 }
             if not os.access(self.binary_path, os.X_OK):
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"sing-box binary is not executable: {self.binary_path}",
@@ -280,20 +345,25 @@ class SingBoxManager:
             )
             self.process_id = self.process.pid
             self.config_file = config_file
+            self._stdout_drainer = PipeDrainer(self.process.stdout)
+            self._stderr_drainer = PipeDrainer(self.process.stderr)
 
-            # Give it a moment to fail fast on a bad config/port conflict.
-            await asyncio.sleep(0.5)
+            # Fail fast on immediate crash while giving a healthy process 0.5 s.
+            try:
+                await asyncio.wait_for(self.process.wait(), timeout=0.5)
+            except asyncio.TimeoutError:
+                pass
 
             if self.process.returncode is not None:
-                stderr = await self.process.stderr.read()
-                stdout = await self.process.stdout.read()
-                stderr_text = (
-                    stderr.decode("utf-8", errors="ignore").strip() if stderr else ""
+                await asyncio.gather(
+                    self._stdout_drainer.finish(timeout=1.0),
+                    self._stderr_drainer.finish(timeout=1.0),
+                    return_exceptions=True,
                 )
-                stdout_text = (
-                    stdout.decode("utf-8", errors="ignore").strip() if stdout else ""
-                )
+                stderr_text = self._stderr_drainer.text()
+                stdout_text = self._stdout_drainer.text()
                 error_msg = stderr_text or stdout_text or "Unknown error"
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"sing-box process failed to start: {error_msg}",
@@ -301,7 +371,21 @@ class SingBoxManager:
                 }
 
             return {"success": True, "processId": self.process_id}
+        except asyncio.CancelledError:
+            proc = self.process
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    await proc.wait()
+                except Exception:
+                    pass
+            await self._cleanup_failed_start(config_file)
+            raise
         except Exception as e:
+            await self._cleanup_failed_start(config_file)
             return {
                 "success": False,
                 "error": f"Failed to start sing-box: {str(e)}",
@@ -309,9 +393,13 @@ class SingBoxManager:
             }
 
     async def stop(self) -> Dict[str, Any]:
-        """Stop the sing-box process and remove its temp config file."""
+        """Stop the sing-box process, cancel pipe drainers, and remove config."""
         try:
             if self.process is None:
+                await self._cleanup_drainers()
+                remove_config_file(self.config_file)
+                self.config_file = None
+                self.process_id = None
                 return {"success": True, "message": "No process running"}
 
             # It may already have exited (e.g. crash handled by the
@@ -330,11 +418,8 @@ class SingBoxManager:
                     pass
                 await self.process.wait()
 
-            if self.config_file and os.path.exists(self.config_file):
-                try:
-                    os.remove(self.config_file)
-                except Exception:
-                    pass  # Ignore cleanup errors
+            await self._cleanup_drainers()
+            remove_config_file(self.config_file)
 
             self.process = None
             self.process_id = None

@@ -1,23 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { quickAccessMenuClasses } from '@decky/ui';
-
-interface PanelSectionProps {
-  title?: string;
-  children: ReactNode;
-}
-
-export function PanelSection({ title, children }: PanelSectionProps) {
-  return (
-    <div className={quickAccessMenuClasses.PanelSection}>
-      {title && <div className={quickAccessMenuClasses.PanelSectionTitle}>{title}</div>}
-      {children}
-    </div>
-  );
-}
-
-export function PanelSectionRow({ children }: { children: ReactNode }) {
-  return <div className={quickAccessMenuClasses.PanelSectionRow}>{children}</div>;
-}
+import type { CSSProperties } from 'react';
+export { PanelSection, PanelSectionRow } from '@decky/ui';
 
 const helpButtonStyle: CSSProperties = {
   display: 'inline-flex',

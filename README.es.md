@@ -1,8 +1,10 @@
-# Xray Decky — Cliente VPN y proxy para Steam Deck
+# Decky Xray Plus — Cliente VPN y proxy para Steam Deck
 
 [English](README.md) · [Русский](README.ru.md) · [中文](README.zh-CN.md) · [فارسی](README.fa.md) · **Español**
 
 ![Xray Decky — Cliente VPN y proxy para Steam Deck](site/public/assets/hero-banner-800w.png)
+
+> Versión independiente basada en [Xray Decky](https://github.com/VadimOnix/xray-decky) de VadimOnix. Plus añade el panel en chino, reglas editables, Hysteria2 nativo de Xray e importación mejorada de REALITY. Conserva el nombre Xray Decky para mantener los ajustes. Instala solo una versión. Antes del primer lanzamiento, crea un ZIP con `pnpm run package:local`. Las donaciones van al autor original.
 
 Ejecuta una VPN en tu Steam Deck, incluso en el modo Gaming (Gaming Mode).
 Xray Decky es un plugin de [Decky Loader](https://wiki.deckbrew.xyz/): un
@@ -18,8 +20,8 @@ switch y estadísticas de tráfico en vivo.
 - **Amplia cobertura de protocolos y transportes** — importa **VLESS**
   (REALITY / XTLS-Vision), **VMess**, **Trojan** y **Shadowsocks** (incl.
   cifrados 2022) sobre RAW/TCP, WebSocket, gRPC, HTTPUpgrade, XHTTP y mKCP,
-  con parámetros completos de TLS / REALITY / huella uTLS. **Hysteria2** y
-  **TUIC** se ejecutan sobre el núcleo sing-box, que se descarga bajo
+  con parámetros completos de TLS / REALITY / huella uTLS. **Hysteria2** usa Xray y
+  **TUIC** usa sing-box, que se descarga bajo
   demanda. Tu propio proxy **SOCKS5** (`socks://[user:pass@]host:port`)
   también sirve — no hace falta suscripción.
 - **Perfiles y suscripciones multiservidor** — almacena muchos servidores;
@@ -67,9 +69,9 @@ rutas TUN obsoletas y el proxy del sistema.
 
 **Requisitos previos:** Steam Deck con [Decky Loader](https://wiki.deckbrew.xyz/) instalado.
 
-- **Modo Desktop (un clic, recomendado):** Descarga [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/Install-Xray-Decky.desktop), márcalo como ejecutable (Properties → Permissions) y haz doble clic para ejecutarlo. Consulta [scripts/README.md](scripts/README.md).
-- **Konsole (script de instalación):** `curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash`
-- **Archivo (zip):** Descarga el zip de la [última versión](https://github.com/VadimOnix/xray-decky/releases/latest) → Decky Loader → Settings → Developer → Install Plugin from URL → pega la URL del zip.
+- **Modo Desktop (un clic, recomendado):** Descarga [Install-Xray-Decky.desktop](https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/Install-Xray-Decky.desktop), márcalo como ejecutable (Properties → Permissions) y haz doble clic para ejecutarlo. Consulta [scripts/README.md](scripts/README.md).
+- **Konsole (script de instalación):** `curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash`
+- **Archivo (zip):** Descarga el zip de la [última versión](https://github.com/AreChen/decky-xray-plus/releases/latest) → Decky Loader → Settings → Developer → Install Plugin from URL → pega la URL del zip.
 
 El plugin no se publica en la Decky Plugin Store: instálalo con el script o con el zip de la versión publicada.
 
@@ -85,15 +87,15 @@ Sin TUN, el plugin recurre al modo proxy SOCKS, que funciona en modo
 Desktop pero puede no cubrir juegos ni servicios del sistema en el modo
 Gaming.
 
-**Uso, solución de problemas y más:** [documentación en GitHub Pages](https://vadimonix.github.io/xray-decky/).
+**Uso, solución de problemas y más:** [documentación en GitHub Pages](https://vadimonix.github.io/xray-decky/es/).
 
 ## Desarrollo
 
 ### Requisitos previos
 
-- Node.js v16.14+
+- Node.js 22.22.2+
 - pnpm v9 (obligatorio)
-- Python 3.x
+- Python 3.11+
 - binario de xray-core
 
 ### Configuración
@@ -143,10 +145,13 @@ autor. Si te salvó la partida, una donación en cripto ayuda a mantenerlo.
 
 ## Licencia
 
-MIT — consulta LICENSE.
+MIT — consulta [LICENSE](LICENSE) y [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Recursos
 
+- [Registro de cambios](CHANGELOG.md)
+- [Política de seguridad](SECURITY.md)
+- [Avisos de terceros](THIRD_PARTY_NOTICES.md)
 - [Decky Loader](https://wiki.deckbrew.xyz/)
 - [xray-core](https://xtls.github.io/)
 - [Especificación del plugin](./specs/001-xray-vless-decky/spec.md)

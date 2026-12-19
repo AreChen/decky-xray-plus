@@ -12,13 +12,15 @@ const landingFaqHref = `${localeHref('fa', '')}#faq`;
 
 export const fa = {
   seo: {
-    title: 'Xray Decky — کلاینت VPN و پروکسی برای Steam Deck',
+    title: 'Decky Xray Plus — کلاینت VPN و پروکسی برای Steam Deck',
     description:
       'کلاینت VPN و پروکسی رایگان و متن‌باز برای Steam Deck (افزونه Decky Loader). VLESS، VMess، Trojan، Shadowsocks، SOCKS5، Hysteria2، TUIC — حالت TUN برای حالت گیمینگ، اشتراک، کیل سوییچ، پنل مدیریت وب.',
   },
 
   nav: {
     ariaLabel: 'ناوبری اصلی',
+    skipToContent: 'پرش به محتوا',
+    langAriaLabel: 'زبان',
     features: 'امکانات',
     panel: 'پنل مدیریت',
     install: 'نصب',
@@ -39,8 +41,8 @@ export const fa = {
     ctaGithub: 'مشاهده در GitHub',
     statsAriaLabel: 'آمار پروژه',
     stats: [
-      { countup: 6, label: 'پروتکل پشتیبانی‌شده' },
-      { countup: 199, label: 'تست بک‌اند' },
+      { countup: 7, label: 'پروتکل پشتیبانی‌شده' },
+      { countup: 385, label: 'تست بک‌اند' },
       { value: 'EN·RU', label: 'دو زبان' },
       { value: 'MIT', label: 'مجوز' },
     ],
@@ -48,9 +50,16 @@ export const fa = {
     demo: {
       deckStatus: 'قطع شده',
       enableConnection: 'فعال‌سازی اتصال',
+      killSwitch: 'کیل سوییچ',
       phonePill: 'آفلاین',
       phoneStatus: 'قطع شده',
       phoneSub: 'پروکسی غیرفعال است',
+      connectingStatus: 'در حال اتصال…',
+      connectingPill: 'اتصال',
+      connectingSub: 'راه‌اندازی xray-core',
+      connectedStatus: 'متصل',
+      connectedPill: 'متصل',
+      connectedSub: 'ترافیک از طریق پروکسی مسیریابی می‌شود',
     },
     demoCaption: 'دسترسی سریع روی Deck · پنل مدیریت روی گوشی — اتصال با یک ضربه',
   },
@@ -58,14 +67,14 @@ export const fa = {
   protocols: {
     ariaLabel: 'پروتکل‌های پشتیبانی‌شده',
     chips: ['VLESS + REALITY', 'VMess', 'Trojan', 'Shadowsocks', 'SOCKS5', 'Hysteria2', 'TUIC'],
-    note: 'Hysteria2 / TUIC روی هسته sing-box اجرا می‌شوند که در صورت نیاز دانلود می‌شود',
+    note: 'Hysteria2 → Xray · TUIC → sing-box',
   },
 
   featuresTitle: 'هر آنچه یک کلاینت پروکسی باید داشته باشد',
   features: [
     {
       title: 'وارد کردن با یک بار پیست',
-      html: 'هر لینک <code>vless://</code>، <code>vmess://</code>، <code>trojan://</code>، <code>ss://</code>، <code>hysteria2://</code> یا <code>tuic://</code>، یک URL اشتراک، محتوای base64 آن — یا کل یک پیکربندی JSON از sing-box را پیست کنید.',
+      html: 'هر لینک <code>vless://</code>، <code>vmess://</code>، <code>trojan://</code>، <code>ss://</code>، <code>socks://</code>، <code>hysteria2://</code> یا <code>tuic://</code>، یک URL اشتراک، محتوای base64 آن — یا کل یک پیکربندی JSON از sing-box را پیست کنید.',
     },
     {
       title: 'اشتراک‌ها و فهرست سرورها',
@@ -93,7 +102,7 @@ export const fa = {
     },
     {
       title: 'پایدار از پایه',
-      html: 'سرپرست فرایند هسته‌ای که کرش کرده را در چند ثانیه دوباره راه‌اندازی می‌کند، مسیرها پس از خواب سیستم ترمیم می‌شوند، نسخه‌ها پین شده‌اند — و همه این‌ها با ۱۹۹ تست بک‌اند پوشش داده شده‌اند.',
+      html: 'سرپرست فرایند هسته‌ای که کرش کرده را در چند ثانیه دوباره راه‌اندازی می‌کند، مسیرها پس از خواب سیستم ترمیم می‌شوند، نسخه‌ها پین شده‌اند — و همه این‌ها با ۳۸۵ تست بک‌اند پوشش داده شده‌اند.',
     },
   ],
 
@@ -118,14 +127,14 @@ export const fa = {
     prereqTitle: 'پیش‌نیازها',
     prereqHtml: [
       'یک Steam Deck با <a href="https://wiki.deckbrew.xyz/" target="_blank" rel="noopener">Decky Loader</a> نصب‌شده',
-      '<span class="badge-stable">STABLE</span> نسخه‌های v2 روی سخت‌افزار واقعی تست شده و روزانه استفاده می‌شوند — اگر باز هم مشکلی دیدید، لطفاً <a href="https://github.com/VadimOnix/xray-decky/issues" target="_blank" rel="noopener">گزارش دهید</a>',
+      'نسخه‌ای مستقل بر پایهٔ Xray Decky اثر VadimOnix. آزمایش روی سخت‌افزار هنوز انجام نشده است.',
     ],
     methods: [
       {
         title: 'گزینه اول · حالت دسکتاپ (Desktop Mode)',
         stepsHtml: [
           'به حالت دسکتاپ بروید',
-          'فایل <a href="https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/Install-Xray-Decky.desktop" target="_blank" rel="noopener">Install‑Xray‑Decky.desktop</a> را دانلود کنید',
+          'فایل <a href="https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/Install-Xray-Decky.desktop" target="_blank" rel="noopener">Install‑Xray‑Decky.desktop</a> را دانلود کنید',
           'Properties → Permissions → «Is executable»',
           'برای اجرای نصب‌کننده دوبار کلیک کنید',
         ],
@@ -134,21 +143,21 @@ export const fa = {
         title: 'گزینه دوم · اسکریپت در Konsole',
         stepsHtml: [
           'به حالت دسکتاپ بروید و Konsole را باز کنید',
-          'دستور <code>curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash</code> را اجرا کنید',
+          'دستور <code>curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash</code> را اجرا کنید',
           'اسکریپت Decky Loader را بررسی می‌کند، آخرین نسخه را دانلود و نصب می‌کند',
         ],
       },
       {
         title: 'گزینه سوم · آرشیو (zip)',
         stepsHtml: [
-          'فایل zip <a href="https://github.com/VadimOnix/xray-decky/releases/latest" target="_blank" rel="noopener">آخرین نسخه منتشرشده</a> را دریافت کنید',
+          'فایل zip <a href="https://github.com/AreChen/decky-xray-plus/releases/latest" target="_blank" rel="noopener">آخرین نسخه منتشرشده</a> را دریافت کنید',
           'Decky → Settings → Developer → Install Plugin from URL',
           'لینک zip را پیست کنید',
         ],
       },
     ],
     noteHtml:
-      'افزونهٔ Xray Decky <b>در Decky Plugin Store منتشر نمی‌شود</b> — آن را با اسکریپت نصب یا فایل zip نسخهٔ منتشرشده که در بالا آمده نصب کنید.',
+      'افزونهٔ Decky Xray Plus <b>در Decky Plugin Store منتشر نمی‌شود</b> — آن را با اسکریپت نصب یا فایل zip نسخهٔ منتشرشده که در بالا آمده نصب کنید.',
     tunTitle: 'چرا حالت TUN؟',
     tunHtml:
       'در حالت گیمینگ، Steam تنظیمات سیستمی SOCKS را نادیده می‌گیرد — بازی‌ها و سرویس‌های سیستمی از کنار پروکسی رد می‌شوند. <b>TUN یک اینترفیس شبکه مجازی می‌سازد که همه‌چیز را مسیریابی می‌کند</b>، پس همان حالتی است که واقعاً می‌خواهید. فقط کلید را بزنید؛ مسیرها و پاک‌سازی آن‌ها را خود افزونه انجام می‌دهد.',
@@ -181,11 +190,11 @@ export const fa = {
     },
     {
       q: 'حالت TUN کار نمی‌کند',
-      html: '<ul><li>مطمئن شوید افزونه دسترسی‌های لازم را دارد (به INSTALLATION.md در ریپازیتوری مراجعه کنید)</li><li>پس از هر به‌روزرسانی سیستم، TUN را دوباره خاموش و روشن کنید — به‌روزرسانی‌های SteamOS می‌توانند دسترسی‌ها را پاک کنند</li></ul>',
+      html: '<ul><li>افزونهٔ Decky Xray Plus دسترسی root را به‌صورت خودکار از طریق Decky Loader دریافت می‌کند و نیازی به پیکربندی دستی sudoers نیست</li><li>اگر پس از به‌روزرسانی SteamOS نبود دسترسی گزارش شد، Decky Loader را ری‌استارت کنید (<code>sudo systemctl restart plugin_loader</code>) و دوباره TUN را فعال کنید</li></ul>',
     },
     {
       q: 'کیل سوییچ جلوی ترافیک را گرفته است',
-      html: '<ul><li>پروکسی را دوباره وصل کنید — کیل سوییچ به‌طور خودکار آزاد می‌شود</li><li>یا در افزونه/پنل مدیریت روی <b>Unblock traffic</b> بزنید</li><li>در بدترین حالت: <code>defaults/recover.sh</code> همراه افزونه ارائه می‌شود و شبکه را بدون قید و شرط بازیابی می‌کند</li></ul>',
+      html: '<ul><li>پروکسی را دوباره وصل کنید — کیل سوییچ به‌طور خودکار آزاد می‌شود</li><li>یا در افزونه/پنل مدیریت روی <b>Unblock traffic</b> بزنید</li><li>در بدترین حالت، دستور <code>sudo bash ~/homebrew/plugins/xray-decky/recover.sh</code> را اجرا کنید تا شبکه بدون قید و شرط بازیابی شود</li></ul>',
     },
     {
       q: 'پنل مدیریت از گوشی باز نمی‌شود',
@@ -193,18 +202,18 @@ export const fa = {
     },
     {
       q: 'باینری xray-core یافت نشد',
-      html: '<ul><li>افزونه در اجرای بعدی به‌طور خودکار هسته پین‌شده خود را دوباره دانلود می‌کند</li><li>آفلاین هستید؟ از <a href="https://github.com/XTLS/Xray-core/releases" target="_blank" rel="noopener">صفحه انتشارهای Xray-core</a> دانلود کرده و در <code>backend/out/</code> قرار دهید</li></ul>',
+      html: '<ul><li>افزونه در اجرای بعدی به‌طور خودکار هسته پین‌شده خود را دوباره دانلود می‌کند</li><li>آفلاین هستید؟ از <a href="https://github.com/XTLS/Xray-core/releases" target="_blank" rel="noopener">صفحه انتشارهای Xray-core</a> دانلود کرده و فایل‌های <code>xray-core</code>، <code>geoip.dat</code> و <code>geosite.dat</code> را در <code>~/homebrew/data/xray-decky/bin/</code> (یا <code>~/homebrew/plugins/xray-decky/bin/</code>) قرار دهید</li></ul>',
     },
     {
       q: 'آیا Steam Deck از VPN پشتیبانی می‌کند؟',
-      html: '<p>به‌صورت پیش‌فرض خیر — SteamOS با هیچ کلاینت VPN عرضه نمی‌شود و حالت گیمینگ تنظیمات پروکسی سیستم را نادیده می‌گیرد. Xray Decky این قابلیت را به‌صورت یک افزونه Decky Loader اضافه می‌کند: حالت TUN آن تمام ترافیک سیستم را تونل می‌کند، بنابراین در حالت گیمینگ هم کار می‌کند.</p>',
+      html: '<p>به‌صورت پیش‌فرض خیر — SteamOS با هیچ کلاینت VPN عرضه نمی‌شود و حالت گیمینگ تنظیمات پروکسی سیستم را نادیده می‌گیرد. Decky Xray Plus این قابلیت را به‌صورت یک افزونه Decky Loader اضافه می‌کند: حالت TUN آن تمام ترافیک سیستم را تونل می‌کند، بنابراین در حالت گیمینگ هم کار می‌کند.</p>',
     },
     {
       q: 'چطور در حالت گیمینگ از VPN استفاده کنم؟',
       html: `<p>افزونه را نصب کنید، لینک سرور را وارد کنید، حالت TUN را فعال کرده و وصل شوید — همه این کارها از همان منوی دسترسی سریع، بدون رفتن به حالت دسکتاپ. راهنمای گام‌به‌گام را ببینید: <a href="${guideHref}">راه‌اندازی VPN روی Steam Deck</a>.</p>`,
     },
     {
-      q: 'آیا Xray Decky یک VPN واقعی است یا پروکسی؟',
+      q: 'آیا Decky Xray Plus یک VPN واقعی است یا پروکسی؟',
       html: '<p>از نظر فنی یک کلاینت پروکسی است (xray-core / sing-box) — اما با حالت TUN همان کاری را می‌کند که یک VPN انجام می‌دهد: یک اینترفیس مجازی هر بسته سیستم را از میان تونل رمزنگاری‌شده عبور می‌دهد. بدون TUN، مانند یک پروکسی SOCKS برای حالت دسکتاپ عمل می‌کند.</p>',
     },
   ],
@@ -212,28 +221,25 @@ export const fa = {
   donate: {
     title: 'حمایت از پروژه',
     intro:
-      'Xray Decky رایگان و متن‌باز است و در اوقات فراغت توسعه داده می‌شود. اگر به کارتان آمد، با یک کمک مالی رمزارزی به ادامه توسعه آن کمک کنید. همه آدرس‌های زیر متعلق به توسعه‌دهنده پروژه است.',
-    assetHeader: 'رمزارز',
-    networkHeader: 'شبکه',
-    addressHeader: 'آدرس',
+      'Decky Xray Plus رایگان و متن‌باز است و در اوقات فراغت توسعه داده می‌شود. اگر به کارتان آمد، با یک کمک مالی رمزارزی به ادامه توسعه آن کمک کنید. همه آدرس‌های زیر متعلق به توسعه‌دهنده پروژه است.',
     copy: 'کپی',
     copied: 'کپی شد',
   },
 
   footer: {
     links: ['GitHub', 'تغییرات', 'نسخه‌ها', 'گزارش مشکل', 'نقشه راه', 'Decky Loader', 'Xray-core'],
-    copy: 'Xray Decky · مجوز MIT · ساخته‌شده برای Steam Deck',
+    copy: 'Decky Xray Plus · مجوز MIT · ساخته‌شده برای Steam Deck',
   },
 
   guide: {
     seo: {
-      title: 'راه‌اندازی VPN روی Steam Deck (حالت گیمینگ) | Xray Decky',
+      title: 'راه‌اندازی VPN روی Steam Deck (حالت گیمینگ) | Decky Xray Plus',
       description:
-        'گام‌به‌گام: نصب VPN روی Steam Deck با Decky Loader و Xray Decky — کارکرد در حالت گیمینگ از طریق TUN، بدون نیاز به رفتن به حالت دسکتاپ.',
+        'گام‌به‌گام: نصب VPN روی Steam Deck با Decky Loader و Decky Xray Plus — کارکرد در حالت گیمینگ از طریق TUN، بدون نیاز به رفتن به حالت دسکتاپ.',
     },
     h1: 'چطور VPN را روی Steam Deck راه‌اندازی کنیم (شامل حالت گیمینگ)',
     intro:
-      'SteamOS هیچ کلاینت VPN داخلی ندارد و در حالت گیمینگ، بازی‌ها تنظیمات پروکسی سیستم را کاملاً نادیده می‌گیرند. این راهنما Xray Decky را راه‌اندازی می‌کند — یک افزونه رایگان و متن‌باز VPN و پروکسی برای Decky Loader — تا تمام ترافیک شما در سطح کل سیستم تونل شود، بدون آنکه لازم باشد حالت گیمینگ را ترک کنید.',
+      'SteamOS هیچ کلاینت VPN داخلی ندارد و در حالت گیمینگ، بازی‌ها تنظیمات پروکسی سیستم را کاملاً نادیده می‌گیرند. این راهنما Decky Xray Plus را راه‌اندازی می‌کند — یک افزونه رایگان و متن‌باز VPN و پروکسی برای Decky Loader — تا تمام ترافیک شما در سطح کل سیستم تونل شود، بدون آنکه لازم باشد حالت گیمینگ را ترک کنید.',
     whyTun: {
       title: 'چرا به TUN نیاز دارید، نه فقط یک پروکسی',
       body: 'Steam در حالت گیمینگ تنظیمات پروکسی SOCKS را نادیده می‌گیرد. حالت TUN یک اینترفیس شبکه مجازی می‌سازد که تمام ترافیک سیستم — بازی‌ها، به‌روزرسانی‌ها، چت صوتی — را می‌گیرد و از طریق اتصال رمزنگاری‌شده شما به سرور مسیریابی می‌کند. همین موضوع باعث می‌شود مانند یک VPN رفتار کند، نه یک پروکسی SOCKS که بازی‌ها به‌سادگی آن را نادیده می‌گیرند.',
@@ -242,17 +248,17 @@ export const fa = {
     prereqHtml: [
       'یک Steam Deck (هر مدلی)',
       '<a href="https://wiki.deckbrew.xyz/" target="_blank" rel="noopener">Decky Loader</a> نصب‌شده',
-      'یک لینک اشتراک‌گذاری سرور یا اشتراک — <code>vless://</code>، <code>vmess://</code>، <code>trojan://</code>، <code>ss://</code>، <code>hysteria2://</code>، <code>tuic://</code> یا یک URL اشتراک',
+      'یک لینک اشتراک‌گذاری سرور یا اشتراک — <code>vless://</code>، <code>vmess://</code>، <code>trojan://</code>، <code>ss://</code>، <code>socks://</code>، <code>hysteria2://</code>، <code>tuic://</code> یا یک URL اشتراک',
     ],
     stepsTitle: 'پنج گام تا یک VPN کارآمد',
     stepsHtml: [
       '<b>نصب Decky Loader</b> — طبق <a href="https://wiki.deckbrew.xyz/" target="_blank" rel="noopener">ویکی deckbrew.xyz</a> عمل کنید؛ اگر از قبل نصب دارید این مرحله را رد کنید.',
-      '<b>نصب Xray Decky</b> — در حالت دسکتاپ اسکریپت نصب را اجرا کنید (<code>curl -sSL https://raw.githubusercontent.com/VadimOnix/xray-decky/master/scripts/install-xray-decky.sh | bash</code>)، یا فایل zip نسخهٔ منتشرشده را از مسیر Decky → Settings → Developer → Install Plugin from URL نصب کنید. این افزونه در Decky Plugin Store نیست.',
+      '<b>نصب Decky Xray Plus</b> — در حالت دسکتاپ اسکریپت نصب را اجرا کنید (<code>curl -sSL https://raw.githubusercontent.com/AreChen/decky-xray-plus/master/scripts/install-xray-decky.sh | bash</code>)، یا فایل zip نسخهٔ منتشرشده را از مسیر Decky → Settings → Developer → Install Plugin from URL نصب کنید. این افزونه در Decky Plugin Store نیست.',
       '<b>وارد کردن سرور</b> — کارت افزونه را در Quick Access باز کنید و لینک اشتراک‌گذاری یا URL اشتراک را پیست کنید؛ یا کد QR را اسکن کرده و از گوشی خود پیست کنید.',
       '<b>فعال‌سازی حالت TUN</b> — فقط یک کلید در تنظیمات افزونه؛ مسیرها و پاک‌سازی آن‌ها خودکار است. در صورت تمایل، برای محافظت سخت‌گیرانه در برابر نشت، کیل سوییچ را هم فعال کنید.',
       '<b>اتصال و تأیید</b> — کلید اتصال را بزنید و سرعت زنده را در کارت تماشا کنید؛ یک صفحه فروشگاه با محدودیت جغرافیایی یا یک سایت نمایش IP را در مرورگر Deck باز کنید تا از IP خروجی جدید مطمئن شوید.',
     ],
     troubleshootingTitle: 'چیزی درست کار نمی‌کند؟',
-    troubleshootingHtml: `به <a href="${landingFaqHref}">FAQ رفع اشکال</a> در صفحه اصلی سر بزنید — شکست اتصال، حالت TUN، کیل سوییچ و دسترسی به پنل مدیریت را پوشش می‌دهد. در بدترین حالت، <code>defaults/recover.sh</code> همراه افزونه ارائه می‌شود و شبکه را بدون قید و شرط بازیابی می‌کند.`,
+    troubleshootingHtml: `به <a href="${landingFaqHref}">FAQ رفع اشکال</a> در صفحه اصلی سر بزنید — شکست اتصال، حالت TUN، کیل سوییچ و دسترسی به پنل مدیریت را پوشش می‌دهد. در بدترین حالت، دستور <code>sudo bash ~/homebrew/plugins/xray-decky/recover.sh</code> را اجرا کنید تا شبکه بدون قید و شرط بازیابی شود.`,
   },
 } satisfies Dict;

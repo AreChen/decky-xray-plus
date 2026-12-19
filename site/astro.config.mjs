@@ -7,8 +7,8 @@ import sitemap from '@astrojs/sitemap';
 const LOCALE_DIRS = new Set(['ru', 'zh', 'fa', 'es']);
 
 export default defineConfig({
-  site: 'https://vadimonix.github.io',
-  base: '/xray-decky',
+  site: 'https://arechen.github.io',
+  base: '/decky-xray-plus',
   // 'preserve' keeps each page's own extension/nesting: index.astro -> index.html,
   // changelog.astro -> changelog.html, and (once added) ru/index.astro -> ru/index.html.
   // 'file' would flatten a future locale index to ru.html, 404ing the planned /ru/ URLs.
@@ -18,6 +18,7 @@ export default defineConfig({
   // OG tags, JSON-LD) unreadable/ungreppable for SEO audits. Gzip/Brotli over the
   // wire recovers virtually all of the size difference anyway.
   compressHTML: false,
+  prefetch: true,
   integrations: [
     sitemap({
       i18n: {

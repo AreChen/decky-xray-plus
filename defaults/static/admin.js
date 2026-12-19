@@ -24,6 +24,7 @@
       'lock.unlock': 'Unlock',
       'lock.rejected': 'That token was rejected. Check the QR code in the plugin.',
       'lock.expired': 'Session expired or token is invalid. Pair again.',
+      'lock.rateLimited': 'Too many attempts — wait a minute and try again.',
       'st.connected.t': 'Connected',
       'st.connected.s': 'Traffic is routed through the proxy',
       'st.connecting.t': 'Connecting…',
@@ -87,6 +88,11 @@
       'options.tunDesc': 'Route all system traffic through the proxy',
       'options.ks': 'Kill switch',
       'options.ksDesc': 'Block all traffic if the proxy drops unexpectedly',
+      'options.hwid': 'Subscription HWID',
+      'options.hwidDesc': 'Send a random device ID header over HTTPS for subscription panels',
+      'options.hwidRegen': 'Regenerate',
+      'options.hwidConfirm':
+        'Generate a new random Subscription HWID? Some providers count each ID as a separate device slot.',
       'options.tunNote':
         'TUN mode is enabled but privileges are missing — see ' +
         'INSTALLATION.md on the Deck.',
@@ -183,6 +189,8 @@
       'routes.deleted': 'Rule deleted',
       'routes.invalid': 'Invalid rule: {msg}',
       'routes.reorderFail': 'Failed to save new order',
+      'toast.hwidRegen': 'Subscription HWID regenerated',
+      'toast.hwidRegenFail': 'Failed to regenerate HWID',
     },
     ru: {
       'lang.self': 'RU',
@@ -197,6 +205,7 @@
       'lock.unlock': 'Разблокировать',
       'lock.rejected': 'Токен отклонён. Проверьте QR-код в плагине.',
       'lock.expired': 'Сессия истекла или токен неверен. Выполните сопряжение заново.',
+      'lock.rateLimited': 'Слишком много попыток — подождите минуту и попробуйте снова.',
       'st.connected.t': 'Подключено',
       'st.connected.s': 'Трафик идёт через прокси',
       'st.connecting.t': 'Подключение…',
@@ -260,6 +269,11 @@
       'options.tunDesc': 'Направлять весь системный трафик через прокси',
       'options.ks': 'Kill switch',
       'options.ksDesc': 'Блокировать весь трафик при внезапном обрыве прокси',
+      'options.hwid': 'HWID для подписок',
+      'options.hwidDesc': 'Отправлять случайный ID устройства по HTTPS для панелей подписок',
+      'options.hwidRegen': 'Обновить ID',
+      'options.hwidConfirm':
+        'Сгенерировать новый случайный HWID для подписок? Некоторые провайдеры считают каждый ID как отдельный слот устройства.',
       'options.tunNote':
         'Режим TUN включён, но нет прав — см. INSTALLATION.md на Deck.',
       'import.title': 'Импорт конфигурации',
@@ -355,8 +369,17 @@
       'routes.deleted': 'Правило удалено',
       'routes.invalid': 'Некорректное правило: {msg}',
       'routes.reorderFail': 'Не удалось сохранить порядок',
+      'toast.hwidRegen': 'HWID для подписок обновлён',
+      'toast.hwidRegenFail': 'Не удалось обновить HWID',
     },
     zh: {
+      'lock.rateLimited': '尝试次数过多，请等一分钟再试。',
+      'options.hwid': '订阅设备标识（HWID）',
+      'options.hwidDesc': '通过 HTTPS 更新订阅时，向服务商发送随机生成的设备标识。',
+      'options.hwidRegen': '重新生成',
+      'options.hwidConfirm': '确定重新生成设备标识吗？部分服务商会将新标识计为另一台设备。',
+      'toast.hwidRegen': '已重新生成订阅设备标识',
+      'toast.hwidRegenFail': '无法重新生成订阅设备标识',
       'lang.self': '中文',
       'lang.switch': '切换语言',
       'meta.title': 'Xray Decky – 管理面板',
@@ -504,8 +527,32 @@
     },
   }
 
+  function storageGet(kind, key) {
+    try {
+      return window[kind].getItem(key)
+    } catch {
+      return null
+    }
+  }
+
+  function storageSet(kind, key, value) {
+    try {
+      window[kind].setItem(key, value)
+    } catch {
+      // Ignore restricted/private-browsing storage errors.
+    }
+  }
+
+  function storageRemove(kind, key) {
+    try {
+      window[kind].removeItem(key)
+    } catch {
+      // Ignore restricted/private-browsing storage errors.
+    }
+  }
+
   function detectLang() {
-    var saved = window.localStorage.getItem(LANG_KEY)
+    var saved = storageGet('localStorage', LANG_KEY)
     if (saved === 'en' || saved === 'ru' || saved === 'zh') return saved
     var nav = (window.navigator.language || 'en').toLowerCase()
     if (nav.indexOf('zh') === 0) return 'zh'
@@ -570,7 +617,7 @@
 
   function setLang(lang) {
     state.lang = lang
-    window.localStorage.setItem(LANG_KEY, lang)
+    storageSet('localStorage', LANG_KEY, lang)
     applyStaticI18n()
     // Re-render dynamic strings that aren't driven by data-i18n attributes.
     if (state.lastData) render(state.lastData)
@@ -614,6 +661,9 @@
     graphUpPeak: document.getElementById('graph-up-peak'),
     tunToggle: document.getElementById('tun-toggle'),
     killswitchToggle: document.getElementById('killswitch-toggle'),
+    hwidToggle: document.getElementById('hwid-toggle'),
+    hwidValue: document.getElementById('hwid-value'),
+    hwidRegenBtn: document.getElementById('hwid-regen-btn'),
     optionsNote: document.getElementById('options-note'),
     importForm: document.getElementById('import-form'),
     importSub: document.getElementById('import-sub'),
@@ -653,6 +703,8 @@
     token: null,
     status: 'unknown',
     busy: false,
+    polling: false,
+    pollGen: 0,
     pollTimer: null,
     toastTimer: null,
     speedHistory: [],
@@ -672,17 +724,23 @@
   // ----- token handling -----
 
   function loadToken() {
-    var params = new URLSearchParams(window.location.search)
-    var fromUrl = params.get('token')
+    var searchParams = new URLSearchParams(window.location.search)
+    var hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''))
+    var fromHash = hashParams.get('token')
+    var fromSearch = searchParams.get('token')
+    var fromUrl = fromHash || fromSearch
     if (fromUrl) {
-      sessionStorage.setItem(TOKEN_KEY, fromUrl)
-      // Strip the token from the address bar / browser history.
-      params.delete('token')
-      var clean =
-        window.location.pathname + (params.toString() ? '?' + params.toString() : '')
+      storageSet('sessionStorage', TOKEN_KEY, fromUrl)
+      // Strip the token from both search and hash before it persists in history.
+      searchParams.delete('token')
+      hashParams.delete('token')
+      var cleanSearch = searchParams.toString() ? '?' + searchParams.toString() : ''
+      var cleanHash = hashParams.toString() ? '#' + hashParams.toString() : ''
+      var clean = window.location.pathname + cleanSearch + cleanHash
       window.history.replaceState(null, '', clean)
+      return fromUrl
     }
-    return sessionStorage.getItem(TOKEN_KEY)
+    return storageGet('sessionStorage', TOKEN_KEY)
   }
 
   function showLocked(message) {
@@ -703,25 +761,53 @@
 
   // ----- API -----
 
+  var DEFAULT_TIMEOUT_MS = 10000
+  var SLOW_TIMEOUT_MS = 60000
+
   function api(path, options) {
-    options = options || {}
-    options.headers = Object.assign(
-      { 'X-Admin-Token': state.token || '' },
-      options.headers || {}
-    )
-    if (options.body && !options.headers['Content-Type']) {
-      options.headers['Content-Type'] = 'application/json'
-    }
-    return fetch(path, options).then(function (res) {
-      return res
-        .json()
-        .catch(function () {
-          return {}
-        })
-        .then(function (data) {
-          return { status: res.status, data: data }
-        })
+    var src = options || {}
+    var timeoutMs = typeof src.timeoutMs === 'number' ? src.timeoutMs : DEFAULT_TIMEOUT_MS
+    var fetchOpts = {}
+    Object.keys(src).forEach(function (k) {
+      if (k !== 'timeoutMs') fetchOpts[k] = src[k]
     })
+    fetchOpts.headers = Object.assign(
+      { 'X-Admin-Token': state.token || '' },
+      fetchOpts.headers || {}
+    )
+    if (fetchOpts.body && !fetchOpts.headers['Content-Type']) {
+      fetchOpts.headers['Content-Type'] = 'application/json'
+    }
+
+    var controller =
+      typeof AbortController !== 'undefined' && !fetchOpts.signal
+        ? new AbortController()
+        : null
+    var timerId = null
+    if (controller && timeoutMs > 0) {
+      fetchOpts.signal = controller.signal
+      timerId = setTimeout(function () {
+        controller.abort()
+      }, timeoutMs)
+    }
+
+    return fetch(path, fetchOpts).then(
+      function (res) {
+        if (timerId !== null) clearTimeout(timerId)
+        return res
+          .json()
+          .catch(function () {
+            return {}
+          })
+          .then(function (data) {
+            return { status: res.status, data: data }
+          })
+      },
+      function (err) {
+        if (timerId !== null) clearTimeout(timerId)
+        throw err
+      }
+    )
   }
 
   // ----- rendering -----
@@ -873,6 +959,10 @@
     }
     return api('/api/v1/stats')
       .then(function (res) {
+        if (res.status === 401) {
+          handleUnauthorized(t('lock.expired'))
+          return
+        }
         if (res.status === 200 && res.data.success) {
           renderStats(res.data)
         }
@@ -883,7 +973,7 @@
   }
 
   function formatUptime(seconds) {
-    if (!seconds || seconds < 0) return null
+    if (seconds == null || seconds < 0) return null
     var h = Math.floor(seconds / 3600)
     var m = Math.floor((seconds % 3600) / 60)
     var s = Math.floor(seconds % 60)
@@ -929,7 +1019,9 @@
     if (!state.busy) {
       els.tunToggle.checked = Boolean(data.tun && data.tun.enabled)
       els.killswitchToggle.checked = Boolean(data.killSwitch && data.killSwitch.enabled)
+      els.hwidToggle.checked = Boolean(data.hwid ? data.hwid.enabled : true)
     }
+    els.hwidValue.textContent = data.hwid && data.hwid.hwid ? String(data.hwid.hwid) : '—'
     if (data.tun && data.tun.enabled && !data.tun.hasPrivileges) {
       els.optionsNote.textContent = t('options.tunNote')
       els.optionsNote.hidden = false
@@ -977,15 +1069,22 @@
     })
     ordered.forEach(function (profile) {
       var li = document.createElement('li')
-      var row = document.createElement('button')
-      row.type = 'button'
-      row.className = 'server-row' + (profile.id === activeId ? ' active' : '')
-      row.setAttribute(
+      var isActive = profile.id === activeId
+      var row = document.createElement('div')
+      row.className = 'server-row' + (isActive ? ' active' : '')
+
+      var selectBtn = document.createElement('button')
+      selectBtn.type = 'button'
+      selectBtn.className = 'server-select'
+      selectBtn.setAttribute(
         'aria-label',
         t('servers.activate', {
           name: profile.name || profile.address || t('servers.unnamed'),
         })
       )
+      if (isActive) {
+        selectBtn.setAttribute('aria-current', 'true')
+      }
 
       var chips = document.createElement('span')
       chips.className = 'server-row-chips'
@@ -1022,32 +1121,13 @@
       main.appendChild(name)
       main.appendChild(addr)
 
-      var del = document.createElement('button')
-      del.type = 'button'
-      del.className = 'server-delete'
-      del.textContent = '✕'
-      del.setAttribute('aria-label', t('servers.remove'))
-      del.addEventListener('click', function (e) {
-        e.stopPropagation()
-        api('/api/v1/profiles/remove', {
-          method: 'POST',
-          body: JSON.stringify({ id: profile.id }),
-        }).then(function (res) {
-          if (res.status === 200 && res.data.success) {
-            toast(t('toast.removed'))
-            fetchProfiles()
-          } else {
-            toast(res.data.error || t('toast.removeFail'), true)
-          }
-        })
-      })
-
-      row.addEventListener('click', function () {
+      selectBtn.addEventListener('click', function () {
         if (profile.id === activeId) return
         withBusy(
           api('/api/v1/profiles/activate', {
             method: 'POST',
             body: JSON.stringify({ id: profile.id }),
+            timeoutMs: SLOW_TIMEOUT_MS,
           })
         ).then(function (res) {
           if (!res) return
@@ -1060,9 +1140,39 @@
         })
       })
 
-      row.appendChild(chips)
-      row.appendChild(main)
-      row.appendChild(latencyBadge(profile))
+      selectBtn.appendChild(chips)
+      selectBtn.appendChild(main)
+      selectBtn.appendChild(latencyBadge(profile))
+
+      var del = document.createElement('button')
+      del.type = 'button'
+      del.className = 'server-delete'
+      del.textContent = '✕'
+      del.setAttribute('aria-label', t('servers.remove'))
+      del.addEventListener('click', function () {
+        if (state.busy) return
+        del.disabled = true
+        api('/api/v1/profiles/remove', {
+          method: 'POST',
+          body: JSON.stringify({ id: profile.id }),
+        })
+          .then(function (res) {
+            if (res.status === 200 && res.data.success) {
+              toast(t('toast.removed'))
+              fetchProfiles()
+            } else {
+              toast(res.data.error || t('toast.removeFail'), true)
+            }
+          })
+          .catch(function () {
+            toast(t('toast.netErr'), true)
+          })
+          .then(function () {
+            del.disabled = false
+          })
+      })
+
+      row.appendChild(selectBtn)
       row.appendChild(del)
       li.appendChild(row)
       els.serverList.appendChild(li)
@@ -1110,6 +1220,10 @@
   function fetchProfiles() {
     return api('/api/v1/profiles')
       .then(function (res) {
+        if (res.status === 401) {
+          handleUnauthorized(t('lock.expired'))
+          return
+        }
         if (res.status === 200 && res.data.success) {
           state.lastProfiles = {
             activeId: res.data.activeId,
@@ -1161,7 +1275,7 @@
   els.checkUpdatesBtn.addEventListener('click', function () {
     els.checkUpdatesBtn.disabled = true
     els.checkUpdatesBtn.textContent = t('updates.checking')
-    api('/api/v1/updates')
+    api('/api/v1/updates', { timeoutMs: SLOW_TIMEOUT_MS })
       .then(function (res) {
         if (res.status === 200 && res.data.success) {
           state.lastUpdates = res.data.components || []
@@ -1182,7 +1296,8 @@
   // ----- export -----
 
   function hideExport() {
-    // Clear the revealed credentials off-screen when collapsing.
+    // Clear the revealed credentials off-screen and out of JS memory when collapsing.
+    state.lastExport = null
     state.exportShown = false
     els.exportText.value = ''
     els.exportResult.hidden = true
@@ -1314,7 +1429,7 @@
   els.refreshSubBtn.addEventListener('click', function () {
     els.refreshSubBtn.disabled = true
     els.refreshSubBtn.textContent = t('sub.refreshing')
-    api('/api/v1/subscription/refresh', { method: 'POST' })
+    api('/api/v1/subscription/refresh', { method: 'POST', timeoutMs: SLOW_TIMEOUT_MS })
       .then(function (res) {
         if (res.status === 200 && res.data.success) {
           toast(t('toast.subRefreshed'))
@@ -1335,7 +1450,7 @@
   els.pingBtn.addEventListener('click', function () {
     els.pingBtn.disabled = true
     els.pingBtn.textContent = t('servers.pinging')
-    api('/api/v1/profiles/ping', { method: 'POST' })
+    api('/api/v1/profiles/ping', { method: 'POST', timeoutMs: SLOW_TIMEOUT_MS })
       .then(function (res) {
         if (res.status === 200 && res.data.success) {
           toast(t('toast.latency'))
@@ -1365,12 +1480,22 @@
 
   // ----- polling -----
 
+  function handleUnauthorized(message) {
+    stopPolling()
+    state.token = null
+    storageRemove('sessionStorage', TOKEN_KEY)
+    showLocked(message)
+  }
+
   function poll() {
     return api('/api/v1/status').then(function (res) {
       if (res.status === 401) {
+        handleUnauthorized(t('lock.expired'))
+        return
+      }
+      if (res.status === 429) {
         stopPolling()
-        sessionStorage.removeItem(TOKEN_KEY)
-        showLocked(t('lock.expired'))
+        showLocked((res.data && res.data.error) || t('lock.rateLimited'))
         return
       }
       if (res.status === 200 && res.data.success) {
@@ -1383,19 +1508,27 @@
 
   function startPolling() {
     stopPolling()
+    if (!state.token || document.hidden) return
+    state.polling = true
+    var gen = state.pollGen
     var tick = function () {
+      if (!state.polling || state.pollGen !== gen || document.hidden) return
       poll()
         .catch(function () {
           /* transient network error: keep polling */
         })
         .then(function () {
-          state.pollTimer = setTimeout(tick, POLL_INTERVAL_MS)
+          if (state.polling && state.pollGen === gen && !document.hidden) {
+            state.pollTimer = setTimeout(tick, POLL_INTERVAL_MS)
+          }
         })
     }
     tick()
   }
 
   function stopPolling() {
+    state.polling = false
+    state.pollGen++
     clearTimeout(state.pollTimer)
     state.pollTimer = null
   }
@@ -1424,6 +1557,7 @@
       api('/api/v1/connection', {
         method: 'POST',
         body: JSON.stringify({ enable: enable }),
+        timeoutMs: SLOW_TIMEOUT_MS,
       })
     ).then(function (res) {
       if (!res) return
@@ -1470,6 +1604,28 @@
 
   bindToggle(els.tunToggle, '/api/v1/tun', 'enabled', 'options.tun')
   bindToggle(els.killswitchToggle, '/api/v1/killswitch', 'enabled', 'options.ks')
+  bindToggle(els.hwidToggle, '/api/v1/hwid', 'enabled', 'options.hwid')
+
+  els.hwidRegenBtn.addEventListener('click', function () {
+    if (state.busy) return
+    if (!window.confirm(t('options.hwidConfirm'))) return
+    els.hwidRegenBtn.disabled = true
+    withBusy(api('/api/v1/hwid/regenerate', { method: 'POST' }))
+      .then(function (res) {
+        if (!res) return
+        if (res.status === 200 && res.data.success !== false) {
+          if (res.data.hwid) {
+            els.hwidValue.textContent = String(res.data.hwid)
+          }
+          toast(t('toast.hwidRegen'))
+        } else {
+          toast(res.data.error || t('toast.hwidRegenFail'), true)
+        }
+      })
+      .then(function () {
+        els.hwidRegenBtn.disabled = false
+      })
+  })
 
   els.importForm.addEventListener('submit', function (e) {
     e.preventDefault()
@@ -1482,7 +1638,11 @@
       return
     }
     els.importBtn.disabled = true
-    api('/api/v1/import', { method: 'POST', body: JSON.stringify({ link: link }) })
+    api('/api/v1/import', {
+      method: 'POST',
+      body: JSON.stringify({ link: link }),
+      timeoutMs: SLOW_TIMEOUT_MS,
+    })
       .then(function (res) {
         if (res.status === 200 && res.data.success) {
           els.importMsg.textContent = t('import.saved')
@@ -1510,19 +1670,41 @@
     e.preventDefault()
     var token = (els.tokenInput.value || '').trim()
     if (!token) return
+    var submitBtn = els.tokenForm.querySelector('button[type="submit"]')
+    if (submitBtn) submitBtn.disabled = true
     state.token = token
-    api('/api/v1/status').then(function (res) {
-      if (res.status === 200 && res.data.success) {
-        sessionStorage.setItem(TOKEN_KEY, token)
-        els.tokenInput.value = ''
-        showPanel()
-        startPolling()
-        fetchProfiles()
-      } else {
+    api('/api/v1/status')
+      .then(function (res) {
+        if (res.status === 200 && res.data.success) {
+          storageSet('sessionStorage', TOKEN_KEY, token)
+          els.tokenInput.value = ''
+          showPanel()
+          startPolling()
+          fetchProfiles()
+        } else if (res.status === 429) {
+          state.token = null
+          showLocked((res.data && res.data.error) || t('lock.rateLimited'))
+        } else {
+          state.token = null
+          showLocked(t('lock.rejected'))
+        }
+      })
+      .catch(function () {
         state.token = null
-        showLocked(t('lock.rejected'))
-      }
-    })
+        showLocked(t('toast.netErr'))
+      })
+      .then(function () {
+        if (submitBtn) submitBtn.disabled = false
+      })
+  })
+
+  // Pause background polling while the browser tab/phone screen is hidden.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      stopPolling()
+    } else if (state.token && els.locked.hidden) {
+      startPolling()
+    }
   })
 
   // Language toggle: cycle EN → RU → ZH, persist, re-render.

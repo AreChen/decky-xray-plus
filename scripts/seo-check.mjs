@@ -104,7 +104,7 @@ function checkSite() {
     const s = read(path);
 
     const title = s.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
-    if (!title.includes('Xray Decky')) fail(`${page}: <title> must contain "Xray Decky", got "${title}"`);
+    if (!title.includes('Decky Xray Plus')) fail(`${page}: <title> must contain "Decky Xray Plus", got "${title}"`);
     if (!/<meta name="description" content="[^"]+"/.test(s)) fail(`${page}: meta description missing/empty`);
 
     const canonical = s.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
@@ -114,7 +114,8 @@ function checkSite() {
     const alternates = [...s.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)];
     if (canonical) pageAlternates.set(canonical, alternates.map((m) => `${m[1]}=${m[2]}`).sort());
 
-    const hreflangs = (s.match(/hreflang=/g) ?? []).length;
+    const head = s.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? s;
+    const hreflangs = (head.match(/hreflang=/g) ?? []).length;
     const expected = page === 'changelog.html' ? 0 : 6;
     if (hreflangs !== expected) fail(`${page}: expected ${expected} hreflang links, found ${hreflangs}`);
 
@@ -165,7 +166,7 @@ function checkSite() {
     fail(`${indexPath}: missing — Search Console submission points at it`);
   } else {
     const children = [...read(indexPath).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    if (!children.includes('https://vadimonix.github.io/xray-decky/sitemap-0.xml')) {
+    if (!children.includes('https://arechen.github.io/decky-xray-plus/sitemap-0.xml')) {
       fail(`sitemap-index.xml: does not list the absolute sitemap-0.xml URL, got ${JSON.stringify(children)}`);
     }
   }

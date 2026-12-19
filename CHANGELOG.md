@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Decky Xray Plus
+
+- Maintain this edition independently at https://github.com/AreChen/decky-xray-plus while retaining the original plugin identity and saved settings.
+- Use Decky UI 5 and API 1.2, add Chinese quick-access and import screens, and complete admin translations.
+- Preserve REALITY verification data, TLS aliases, ECH and Hysteria2 fields across link import, export and core configuration.
+- Use Xray v26.11.9 and sing-box v1.14.10, with native sing-box reject actions and scoped local rule sets.
+
+
 ### Added
 
 - xray-core bumped from `v26.3.27` to `v26.7.28` and gains a native Hysteria2
@@ -24,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   traffic (`geoip:private`) is always bypassed ahead of user rules so they can
   never wedge LAN traffic into the tunnel.
   `reject` rules add a `blackhole` outbound to the xray-core config and use
-  sing-box's built-in `block` outbound. The card includes a `<datalist>`
+  sing-box's native `reject` action. The card includes a `<datalist>`
   typeahead sourced from the 19-entry manifest-backed preset list (`google`,
   `cn`, `netflix`, `private`, `category-ads-all`, …).
 - Admin API: `GET /api/v1/route-rules` and `PUT /api/v1/route-rules`
@@ -33,20 +41,114 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simplified Chinese (zh-CN) translations added to the admin panel's inline
   i18n dictionaries. The language toggle now cycles EN → RU → ZH.
 
+- Added safe, opt-out pseudonymous `x-hwid` support for commercial subscription
+  panels (random 32-hex per-install ID with one-time migration from the user's
+  `.config/xray-decky/hwid` workaround file, sent only over HTTPS and stripped
+  on cross-origin redirects or HTTPS→HTTP downgrades, passed to `curl` via
+  stdin `--config -`, never logged, and controllable with a toggle +
+  confirmation-guarded Regenerate button in the Web Admin Panel).
+- The Quick Access Menu server picker now has visible Ping and Ping All
+  controls, including when only one server is saved. Ping tests a selected
+  server without changing the active connection. The controls replace the
+  previous X / … context-menu Ping All action.
+- Imports now fail with a readable message instead of a config the core will
+  not load. A share link xray-core has stopped accepting — Shadowsocks over
+  the removed `none` / `plain` ciphers, or VLESS/Trojan without TLS or REALITY
+  pointing at a public address — is turned down at import with an explanation
+  and a suggested fix. The private-address test mirrors the core's own geodata
+  and was cross-checked host by host against the upstream binary.
+- Share links can now carry certificate pinning: `pcs` /
+  `pinnedPeerCertSha256` (comma-separated SHA-256 hex) and `vcn` /
+  `verifyPeerCertByName` (comma-separated names) are parsed, passed through to
+  the xray-core config, and exported back out. Malformed pins are dropped at
+  import so a bad link cannot produce a config the core will not start.
+
 ### Changed
 
+- Updated bundled `xray-core` from `v26.3.27` to `v26.11.9` in
+  `py_modules/backend/src/xray_version.json` (with refreshed SHA-256) and
+  migrated `direct` (`freedom`) outbound `domainStrategy` to
+  `streamSettings.sockopt.domainStrategy`. Note that upstream `v26.9.9+`
+  hardening rejects unencrypted VLESS/Trojan to public addresses and removed
+  Shadowsocks `none` / `plain` ciphers.
+- Updated pinned `sing-box` (used on demand for Hysteria2 and TUIC) from
+  `v1.11.15` to `v1.14.9` in `py_modules/backend/src/singbox_version.json`
+  (with refreshed SHA-256) and migrated its TUN/DNS schema to typed DNS
+  servers with `default_domain_resolver`. The `v1.14.x` binary is dynamically
+  linked against unversioned libc/pthread (no new glibc floor on SteamOS) and
+  runs without `libcronet.so`.
+- Excluded frontend source maps (`dist/*.map`) from packaged plugin archives,
+  included `THIRD_PARTY_NOTICES.md` in every staged plugin build/ZIP, and
+  replaced `react-icons` with lightweight inline SVG icon components
+  (`src/components/ui/icons.tsx`), significantly shrinking the release zip.
+- Overhauled the Astro documentation site (`site/`): removed 31 unused image
+  assets (~22.6 MB), converted `changelog.html` to build-time static rendering
+  from `CHANGELOG.md`, bundled CSS and JS through Vite with `prefetch: true`,
+  added favicon, skip link, `:focus-visible`, proper `og:locale` /
+  `og:locale:alternate` / `og:site_name` and MIT license URL in JSON-LD, fixed
+  `/fa/` RTL demo layout, localized animated demo states with hidden-tab
+  pausing, made scroll reveals progressive-enhancement, and refreshed all 5
+  locale dictionaries (`7` protocols, `socks://`, updated test counts and
+  troubleshooting paths).
 - Documentation and site now list only two installation channels: the
   installer script (`scripts/install-xray-decky.sh` and the one-click
   `.desktop` wrapper) and the release zip installed through Decky →
-  Settings → Developer → Install Plugin from URL. The Decky Plugin Store
-  instructions were removed from the five READMEs and the landing/guide
-  pages in all five locales — the Decky Loader maintainers declined to list
-  the plugin over GPL licensing concerns about the proxy cores.
+  Settings → Developer → Install Plugin from URL (removed Decky Plugin Store
+  instructions across all five READMEs, `INSTALLATION.md`, and site locales),
+  and refreshed `SECURITY.md`, `CONTRIBUTING.md`, `docs/DEVELOPMENT.md`,
+  `THIRD_PARTY_NOTICES.md`, and `pyproject.toml`.
 - `scripts/seo-check.mjs --site` additionally asserts that `sitemap-index.xml`
   exists and lists the absolute `sitemap-0.xml` URL, and that per-URL hreflang
-  alternates in the sitemap equal the page's own `<link rel="alternate">` set.
-- `site/public/robots.txt` documents that it deploys under `/xray-decky/` and is
-  therefore ignored by crawlers, which only read robots.txt at the host root.
+  alternates in the sitemap equal the page's own `<link rel="alternate">` set;
+  `site/public/robots.txt` documents that it deploys under `/xray-decky/`.
+
+### Security
+
+- Authenticated the LAN QR import endpoint (`POST /import`) with a dedicated,
+  rotating import token (`X-Import-Token`) encoded in the `#token=` URL
+  fragment and displayed in the Quick Access Menu for manual entry. The token
+  rotates immediately after each successful import and on configuration reset,
+  shares the admin API's brute-force rate limiter, rejects cross-site and
+  non-JSON requests before token verification, and enforces a 2 MiB request
+  body limit.
+- Added strict Content Security Policy, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and
+  `Cache-Control: no-store` headers across the embedded HTTPS server, extracted
+  the import page script to `defaults/static/import.js`, migrated admin panel
+  QR/bootstrap URLs to `#token=` fragments with header-only `/api/v1/*` auth,
+  and cleared cached exported credentials from memory when collapsing the
+  export section.
+- Hardened TLS certificate generation (atomic `0600` private key creation,
+  permission repair on startup, `localhost`/`127.0.0.1` SANs, scrubbed
+  subprocess environment, and automatic renewal within 30 days of expiry),
+  moved generated xray-core and sing-box runtime configs to a private `0700`
+  directory with `0600` permissions and boot-time cleanup, and passed
+  subscription URLs to `curl` via stdin (`--config -`) with `--proto =http,https`
+  and `--proto-redir =http,https`.
+- Removed unused raw `SettingsManager` RPC methods from the plugin backend and
+  capped stored profiles (500) and subscription names (128 characters).
+- Hardened the runtime `xray-core` and `sing-box` downloaders to fail closed on
+  missing or malformed version pins and SHA-256 checksums, enforce HTTPS-only
+  transfers (`--proto =https --proto-redir =https`, `--connect-timeout 15`,
+  explicit system CA bundle), require both `geoip.dat` and `geosite.dat` in
+  `xray-core` archives, sweep stale staging directories, and install binaries
+  atomically via same-filesystem staging and `os.replace()`.
+- Closed TUN-mode IPv6 and DNS leaks: added fail-closed `XRAY_TUN_IPV6_BLOCK`
+  (`icmp6-adm-prohibited` with `DROP` fallback, gracefully skipped when IPv6 is
+  disabled on legacy or `iptables-nft` kernels), added OS-level `nat/OUTPUT`
+  private-DNS DNAT (`XRAY_TUN_DNS`) plus in-core port-53 proxy routing and
+  marked bootstrap DNS for both `xray-core` and `sing-box`, bound `direct`
+  outbounds to the physical interface in TUN mode, lowered the TUN default
+  route metric to `50` (outranking docked Ethernet metric `100`), and extended
+  `defaults/recover.sh` and plugin boot cleanup to tear down all TUN chains.
+- Redesigned Kill Switch around a shared `SO_MARK` / `fwmark` (`0x5852`)
+  instead of `--uid-owner 0`: proactively arms on TUN connect (zero leak window
+  on crashes or server switches), permits non-DNS LAN/link-local/mDNS/Steam
+  Remote Play traffic while keeping CGNAT (`100.64.0.0/10`) and public internet
+  blocked, supports live toggling while connected, separates `armed` from
+  blocking `isActive` status, guards management operations and binary downloads
+  while `BLOCKED`, disables unmarked interface-bypass subscription fetches
+  while armed, and reconciles leftover firewall chains unconditionally on boot.
 
 ### Fixed
 
@@ -79,9 +181,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The WebAdmin now translates its page title, accessibility labels, loading
   state, uptime units, and dynamic update/export messages consistently in
   English, Russian, and Simplified Chinese.
+
+- Fixed Kill Switch `deactivate()` clearing in-memory `is_active` even when
+  `XRAY_KILLSWITCH` remained hooked in `OUTPUT`, and handled IPv6-disabled
+  kernels cleanly across both legacy `ip6tables` and `iptables-nft`.
+- Fixed cached `xray-core` and `sing-box` binaries staying pinned on older
+  versions across plugin updates by tracking sidecar `.version` stamps (with
+  binary `version` probe fallback), falling back to the persistent runtime
+  directory if a bundled `bin/` directory is read-only, allowing offline
+  fallback on an existing `xray-core` binary while refusing incompatible
+  pre-`1.12` `sing-box` binaries with an actionable update message.
+- Explicitly set `settings.name = "xray0"` on `xray-core`'s TUN inbound so
+  `xray-core v26.9.9+` / `v26.11.9` does not allocate a random `utun*`
+  interface name and break TUN routing.
+- Hardened shell scripts (`defaults/recover.sh`, `scripts/install-xray-decky.sh`,
+  `scripts/Install-Xray-Decky.desktop`, and `scripts/setup-decky-restart.sh`):
+  `recover.sh` now stops `sing-box`, purges temporary and persistent core
+  configs, passes desktop D-Bus session variables under `sudo`, and supports
+  KDE Plasma 6 (`kwriteconfig6`) with KIO proxy reload; the installer validates
+  downloaded archives before modifying an existing install, rolls back cleanly
+  from a temporary backup on failure, fixes its `tmpdir` cleanup trap, and
+  handles `SUDO_USER`; the `.desktop` launcher keeps `/dev/tty` stdin for
+  `sudo` and pauses before closing; and `setup-decky-restart.sh` validates
+  sudoers rules with `visudo -c` before installing atomically.
+- Paused Quick Access Menu traffic-stats polling whenever the panel is closed
+  (eliminating background `xray api statsquery` subprocess spawns during
+  gameplay), serialized backend stats queries with a 1.5 s TTL cache and
+  timeout reaping, and replaced subprocess TUN privilege probes with a cached,
+  zero-subprocess Linux `CAP_NET_ADMIN` check and `/sys/class/net` interface
+  wait.
+- Kept docked Ethernet routes safe when adding the TUN default route (checking
+  `ip route show default dev xray0` on `File exists` instead of overwriting),
+  always attempted route removal on teardown even after plugin reload, and
+  bounded all `ip` command timeouts with process reaping.
+- Made plugin startup non-blocking by downloading `xray-core` in a background
+  task while starting the embedded HTTPS server immediately, batched latency
+  ping results into a single settings commit, cached the verifying SSL context,
+  parallelized GitHub update checks, and offloaded blocking cert/LAN-IP probes
+  to worker threads.
+- Fixed Quick Access Menu UI and polling bugs: sequential `setTimeout` polling
+  with shallow-equal updates, React StrictMode mount-ref reset, transient RPC
+  error guards in config/QR/admin panels, removed the global `window`
+  `ArrowLeft`/`ArrowRight` hijack, wired `refreshKey` to `ServerPicker` and
+  `tunInterface` to `TUNModeToggle`, fixed `Connecting…`/`Disconnecting…` and
+  `0s` uptime labels, added QR quiet zones (`marginSize={4}`), and hid
+  unreachable localhost QR codes when LAN access is off.
+- Fixed the web admin panel's `401` infinite re-poll loop (which could trigger
+  a `429` lockout), paused polling when the browser tab is hidden, added
+  `AbortController` request timeouts, replaced invalid nested `<button>`
+  elements in the server list with sibling buttons and `aria-current`, hardened
+  token-form `429`/network error handling, and guarded `localStorage`/
+  `sessionStorage` access for restricted browsers.
+- Continuously drain xray-core and sing-box stdout/stderr pipes into bounded
+  ring buffers so long-running proxy sessions cannot deadlock after 64 KiB of
+  core logs, and remove temporary config files on failed core starts.
+- Serialized connection, binary download, and LAN-rebind transitions with
+  deadlock-free locking, fast-failing overlapping connects, cancellable
+  downloads on Disconnect/unload, read-only status queries, fail-closed
+  supervisor TUN recovery, unconditional teardown of both cores on unload, and
+  startup state reconciliation against the live kill-switch firewall chain.
+- Fixed IPv6 host bracketing when exporting share links and importing sing-box
+  JSON configs (while keeping VMess JSON unbracketed), stripped brackets on
+  legacy base64 Shadowsocks links, joined multi-chunk responses in the update
+  checker, and filtered core-incompatible nodes consistently across
+  subscription URL, base64, and sing-box bulk imports.
+- The server picker's Ping controls now navigate horizontally with a gamepad
+  and use matching button sizes. The selected server's dropdown label also
+  refreshes its latency after a test instead of retaining an older value.
+- TLS profiles that carry `allowInsecure` (from an `allowInsecure=1` or
+  `insecure=1` share link) no longer take xray-core down. The key is no longer
+  emitted into xray-core configs (which removed it), while still preserved on
+  the profile, exported back into share links, and honored as `insecure` by
+  sing-box for Hysteria2 and TUIC.
 - Site sitemap now carries `hreflang="x-default"` on every localized URL, so the
-  sitemap's hreflang set matches the one each page declares in `<head>`. The two
-  sets disagreeing made the annotations conflicting rather than complementary.
+  sitemap's hreflang set matches the one each page declares in `<head>`.
 
 ## [2.3.2] - 2026-08-13
 

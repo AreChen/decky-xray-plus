@@ -664,7 +664,7 @@ body {
 .server-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
   padding: 12px 14px;
   border-radius: 6px;
@@ -674,7 +674,6 @@ body {
   font-family: inherit;
   font-size: 15px;
   text-align: left;
-  cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
 }
 
@@ -682,14 +681,31 @@ body {
   background: rgba(103, 193, 245, 0.08);
 }
 
-.server-row:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .server-row.active {
   border-color: rgba(102, 192, 244, 0.55);
   background: linear-gradient(90deg, rgba(26, 159, 255, 0.14), rgba(26, 159, 255, 0.04));
+}
+
+.server-select {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.server-select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .server-row-main {
@@ -857,6 +873,19 @@ body {
 .option-desc {
   font-size: 13px;
   color: var(--muted);
+}
+
+.hwid-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.hwid-value {
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .option-note {

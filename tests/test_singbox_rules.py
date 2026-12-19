@@ -67,7 +67,7 @@ def test_ensure_rule_sets_downloads_missing_files_atomically(monkeypatch, tmp_pa
 
     def fake_download(url, destination):
         downloaded.append((url, destination.name))
-        destination.write_bytes(b"valid-srs")
+        destination.write_bytes(b"SRS-test-data")
 
     monkeypatch.setattr(singbox_rules, "_download_rule_set", fake_download)
     result = singbox_rules.ensure_rule_sets(tmp_path)
@@ -76,7 +76,7 @@ def test_ensure_rule_sets_downloads_missing_files_atomically(monkeypatch, tmp_pa
     assert result["path"] == str(tmp_path)
     assert len(downloaded) == len(EXPECTED_FILES)
     assert all(
-        (tmp_path / filename).read_bytes() == b"valid-srs"
+        (tmp_path / filename).read_bytes() == b"SRS-test-data"
         for filename in EXPECTED_FILES
     )
 
@@ -85,16 +85,23 @@ def test_ensure_rule_sets_keeps_existing_files_when_a_download_fails(
     monkeypatch, tmp_path
 ):
     existing = tmp_path / EXPECTED_FILES[0]
-    existing.write_bytes(b"existing")
+    existing.write_bytes(b"SRS-existing")
 
     def fake_download(url, destination):
         if url.endswith("/" + EXPECTED_FILES[1]):
             raise RuntimeError("offline")
-        destination.write_bytes(b"new")
+        destination.write_bytes(b"SRS-new-data")
 
     monkeypatch.setattr(singbox_rules, "_download_rule_set", fake_download)
     result = singbox_rules.ensure_rule_sets(tmp_path)
 
     assert result["success"] is False
     assert result["errorCode"] == "RULESET_DOWNLOAD_FAILED"
-    assert existing.read_bytes() == b"existing"
+    assert existing.read_bytes() == b"SRS-existing"
+
+
+@pytest.mark.parametrize("bad", [b"not binary", b"<html>expired</html>", b"SRS"])
+def test_invalid_rule_set_not_used(tmp_path, bad):
+    path = tmp_path / "geoip-cn.srs"
+    path.write_bytes(bad)
+    assert not singbox_rules._valid_rule_set_file(path)

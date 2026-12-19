@@ -43,8 +43,10 @@ export interface ResetConfigResponse {
 }
 
 export interface GetConfigResponse {
+  success?: boolean;
   config?: VLESSConfig;
-  exists: boolean;
+  exists?: boolean;
+  error?: string;
 }
 
 export interface ValidateConfigResponse {
@@ -84,7 +86,7 @@ export interface CheckPrivilegesResponse {
 export interface TUNModeStatusResponse {
   enabled: boolean;
   hasPrivileges: boolean;
-  tunInterface?: string;
+  tunInterface?: string | null;
   isActive: boolean;
 }
 
@@ -96,7 +98,15 @@ export interface ToggleKillSwitchResponse {
 export interface KillSwitchStatusResponse {
   enabled: boolean;
   isActive: boolean;
+  armed?: boolean;
   activatedAt?: number;
+}
+
+export interface HwidStatusResponse {
+  success?: boolean;
+  enabled: boolean;
+  hwid: string;
+  error?: string;
 }
 
 export interface DeactivateKillSwitchResponse {
@@ -122,15 +132,21 @@ export interface SystemProxyStatusResponse {
 }
 
 export interface ImportServerUrlResponse {
-  baseUrl: string;
-  path: string;
+  success?: boolean;
+  baseUrl?: string;
+  path?: string;
+  token?: string;
+  allowLan?: boolean;
+  error?: string;
 }
 
 export interface AdminPanelUrlResponse {
-  baseUrl: string;
-  path: string;
-  token: string;
+  success?: boolean;
+  baseUrl?: string;
+  path?: string;
+  token?: string;
   allowLan?: boolean;
+  error?: string;
 }
 
 export interface SetLanAccessResponse {
@@ -242,5 +258,10 @@ export const getProfiles = callable<[], GetProfilesResponse>('get_profiles');
 export const setActiveProfile = callable<[profileId: string], SetActiveProfileResponse>(
   'set_active_profile'
 );
-export const testProfilesLatency = callable<[], TestLatencyResponse>('test_profiles_latency');
+export const testProfilesLatency = callable<[profileId?: string], TestLatencyResponse>(
+  'test_profiles_latency'
+);
 export const getTrafficStats = callable<[], TrafficStatsResponse>('get_traffic_stats');
+export const getHwidStatus = callable<[], HwidStatusResponse>('get_hwid_status');
+export const toggleHwid = callable<[enabled: boolean], HwidStatusResponse>('toggle_hwid');
+export const regenerateHwid = callable<[], HwidStatusResponse>('regenerate_hwid');

@@ -13,7 +13,7 @@ Two halves, one plugin:
 
 ## Commands
 
-Package manager is **pnpm 9** (mandatory), Node.js 18+.
+Package manager is **pnpm 9** (mandatory), Node.js 22.22.2+ (current 22 LTS).
 
 ```bash
 pnpm install               # also required once per fresh git worktree
@@ -103,5 +103,5 @@ Feature work follows the [superpowers](https://github.com/obra/superpowers) skil
 ## Active Technologies
 
 - TypeScript/React 19 (frontend, `src/`) + @decky/ui, @decky/api, qrcode.react
-- Python 3.11+ asyncio (backend, `py_modules/backend/`) + aiohttp, cryptography
+- Python 3.11+ asyncio (backend, `py_modules/backend/`) + aiohttp
 - Decky SettingsManager for persistence; no database

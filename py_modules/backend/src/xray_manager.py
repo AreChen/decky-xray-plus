@@ -6,11 +6,22 @@ Generates xray-core configuration files from VLESSConfig.
 """
 
 import asyncio
-import json
 import os
-import tempfile
 from typing import Any, Dict, List, Optional
 
+from .core_process import (
+    PipeDrainer,
+    remove_config_file,
+    write_private_config,
+)
+from .net_env import (
+    PROXY_FWMARK,
+    TUN_DNS_SECONDARY,
+    TUN_DNS_TARGET,
+    TUN_INTERFACE,
+    is_ip_literal,
+    system_bootstrap_dns,
+)
 from .stats import API_PORT
 
 
@@ -47,6 +58,8 @@ class XrayManager:
         self.process: Optional[asyncio.subprocess.Process] = None
         self.config_file: Optional[str] = None
         self.process_id: Optional[int] = None
+        self._stdout_drainer: Optional[PipeDrainer] = None
+        self._stderr_drainer: Optional[PipeDrainer] = None
 
     def generate_config(
         self,
@@ -62,26 +75,18 @@ class XrayManager:
             vless_config: VLESSConfig dictionary
             tun_mode: Whether to enable TUN mode
             outbound_interface: For TUN mode, bind proxy to this interface (e.g. wlan0)
-            route_rules: User-editable routing rules (see backend.src.route_rules).
-                Read on every call so an updated ruleset is reflected on the
-                next generated config without restarting the proxy.
 
         Returns:
             Path to generated config file
         """
-        # Create temporary config file
-        config_dir = tempfile.gettempdir()
-        config_file = os.path.join(config_dir, f"xray-config-{os.getpid()}.json")
+        if self.config_file and not self.is_running():
+            remove_config_file(self.config_file)
+            self.config_file = None
 
-        # Generate xray-core config
         xray_config = self._build_xray_config(
             vless_config, tun_mode, outbound_interface, route_rules=route_rules
         )
-
-        # Write config file
-        with open(config_file, "w") as f:
-            json.dump(xray_config, f, indent=2)
-
+        config_file = write_private_config("xray", xray_config)
         self.config_file = config_file
         return config_file
 
@@ -100,16 +105,10 @@ class XrayManager:
                 profiles imported before multi-protocol support lack the
                 "protocol" key and default to VLESS.
             tun_mode: Whether to enable TUN mode
-            route_rules: User-editable routing rules (see route_rules.py).
-                Inserted after the LAN bypass so user rules can never wedge
-                LAN traffic into the tunnel. Each rule is
-                ``{"id", "enabled", "action", "match": {"type", "value"}}``.
 
         Returns:
             xray-core configuration dictionary
         """
-        if route_rules is None:
-            route_rules = []
         protocol = vless_config.get("protocol", "vless")
         address = vless_config.get("address")
         port = vless_config.get("port")
@@ -254,16 +253,18 @@ class XrayManager:
             }
             if tls_config.get("alpn"):
                 tls_settings["alpn"] = tls_config["alpn"]
-            elif protocol == "hysteria2":
-                # Native Hysteria is HTTP/3 over QUIC; without h3 in the TLS
-                # ALPN list the process can stay alive while every request
-                # fails during the upstream handshake.
-                tls_settings["alpn"] = ["h3"]
-            if tls_config.get("fingerprint") and protocol != "hysteria2":
+            if protocol == "hysteria2":
+                tls_settings.setdefault("alpn", ["h3"])
+            elif tls_config.get("fingerprint"):
                 tls_settings["fingerprint"] = tls_config["fingerprint"]
-            # Xray v26.7.28 removed allowInsecure from TLSConfig. Keep the
-            # legacy profile flag for sing-box/export compatibility, but never
-            # put it in an Xray config: the core rejects it before startup.
+            # "allowInsecure" is deliberately NOT forwarded: xray-core removed
+            # it and now refuses to load any config that still carries the key,
+            # so emitting it would take down the whole core, not just this
+            # profile. The replacements it points at (pinnedPeerCertSha256 /
+            # verifyPeerCertByName) still verify the peer - there is no way to
+            # skip verification outright anymore - so a profile that only asks
+            # for allowInsecure gets plain verified TLS. The flag is kept on the
+            # profile because sing-box still honors it as "insecure".
             if tls_config.get("pinnedPeerCertSha256"):
                 tls_settings["pinnedPeerCertSha256"] = tls_config[
                     "pinnedPeerCertSha256"
@@ -286,15 +287,10 @@ class XrayManager:
             }
             if reality_config.get("spiderX"):
                 reality_settings["spiderX"] = reality_config["spiderX"]
+            if reality_config.get("mldsa65Verify"):
+                reality_settings["mldsa65Verify"] = reality_config["mldsa65Verify"]
             stream["realitySettings"] = reality_settings
 
-        # Hysteria2-specific hooks (see _parse_hysteria2 branch above):
-        # - Hysteria2 runs over QUIC/UDP, but its Xray stream transport is the
-        #   dedicated `hysteria` protocol. `udp` is not a valid value for
-        #   streamSettings.network in Xray v26.7.28 and produces:
-        #     "infra/conf: Config: unknown transport protocol: udp".
-        # - The salamander / gecko finalmask is opt-in via obfs and stays in
-        #   streamSettings.finalmask, where it is documented as the right home.
         if protocol == "hysteria2":
             # The native Xray Hysteria client expects the dedicated transport
             # name here; omitting it leaves the stream on tcp, while using udp
@@ -322,57 +318,129 @@ class XrayManager:
                 stream["finalmask"] = finalmask
 
         # TUN mode: bind proxy outbound to physical interface to bypass routing (avoid loop)
-        if tun_mode and outbound_interface:
-            stream["sockopt"] = {"interface": outbound_interface}
+        needs_dns = bool(tun_mode or not is_ip_literal(address))
 
-        # Build outbound configuration (tag "proxy" for routing).
-        # xray-core registers the Hysteria v1+v2 client under the outbound id
-        # "hysteria" (v1/v2 is distinguished by settings.version, not by name).
-        outbound_protocol = "hysteria" if protocol == "hysteria2" else protocol
+        # Always mark proxy outbound with PROXY_FWMARK so it escapes
+        # XRAY_KILLSWITCH and XRAY_TUN_IPV6_BLOCK; in TUN mode also bind to the
+        # physical interface to avoid routing loops.
+        proxy_sockopt: Dict[str, Any] = {"mark": PROXY_FWMARK}
+        if tun_mode and outbound_interface:
+            proxy_sockopt["interface"] = outbound_interface
+        if needs_dns:
+            proxy_sockopt["domainStrategy"] = "UseIP"
+        stream["sockopt"] = proxy_sockopt
+
+        # Build outbound configuration (tag "proxy" for routing)
         outbound = {
-            "protocol": outbound_protocol,
+            "protocol": "hysteria" if protocol == "hysteria2" else protocol,
             "tag": "proxy",
             "settings": settings,
             "streamSettings": stream,
         }
 
-        # Direct outbound for bypassing (private/LAN IPs - geoip:private)
+        # Direct outbound for bypassing (private/LAN IPs - geoip:private).
+        # Bind to the physical interface in TUN mode (without fwmark) so
+        # off-subnet private CIDRs do not loop back into xray0.
+        direct_sockopt: Dict[str, Any] = {"domainStrategy": "UseIP"}
+        if tun_mode and outbound_interface:
+            direct_sockopt["interface"] = outbound_interface
         direct_outbound = {
             "protocol": "freedom",
-            "settings": {"domainStrategy": "UseIP"},
+            "settings": {},
+            "streamSettings": {"sockopt": direct_sockopt},
             "tag": "direct",
         }
-        if tun_mode and outbound_interface:
-            # The system default route points at xray0 in TUN mode. Direct
-            # traffic must leave through the physical interface as well, or
-            # freedom follows the TUN route and loops back into this core.
-            direct_outbound["streamSettings"] = {
-                "sockopt": {"interface": outbound_interface}
-            }
+
+        outbounds: List[Dict[str, Any]] = [outbound, direct_outbound]
+        if needs_dns:
+            bootstrap_sockopt: Dict[str, Any] = {"mark": PROXY_FWMARK}
+            if tun_mode and outbound_interface:
+                bootstrap_sockopt["interface"] = outbound_interface
+            outbounds.append(
+                {
+                    "protocol": "freedom",
+                    "settings": {},
+                    "streamSettings": {"sockopt": bootstrap_sockopt},
+                    "tag": "bootstrap",
+                }
+            )
+        if tun_mode:
+            outbounds.append({"protocol": "dns", "tag": "dns-out"})
 
         # Sniffing restores the destination domain so domain-based routing
         # rules work for transparently redirected traffic.
         sniffing = {"enabled": True, "destOverride": ["http", "tls", "quic"]}
 
         # Build complete config
-        config = {
+        config: Dict[str, Any] = {
             "log": {"loglevel": "warning"},
             "inbounds": [],
-            "outbounds": [outbound, direct_outbound],
+            "outbounds": outbounds,
         }
 
-        # Routing: private/LAN IPs bypass via direct; everything else falls
-        # through to the first outbound (proxy).
+        if needs_dns:
+            dns_servers: List[Dict[str, Any]] = []
+            if address and not is_ip_literal(address):
+                for bs_ip in system_bootstrap_dns()[:2]:
+                    dns_servers.append(
+                        {
+                            "address": bs_ip,
+                            "domains": [f"full:{address}"],
+                            "skipFallback": True,
+                            "tag": "dns-direct",
+                        }
+                    )
+            dns_servers.append({"address": TUN_DNS_TARGET, "tag": "dns-proxy"})
+            dns_servers.append({"address": TUN_DNS_SECONDARY, "tag": "dns-proxy"})
+            config["dns"] = {"servers": dns_servers}
+
+        # Routing: stats API -> internal DNS -> TUN port-53 rules -> private/LAN
+        # bypass -> TUN catch-all -> SOCKS/HTTP.
         # Requires geoip.dat alongside the xray-core binary (shipped in release).
-        routing_rules = [
-            # Stats API traffic must be matched before the private-IP bypass
-            # (its destination is 127.0.0.1).
+        routing_rules: List[Dict[str, Any]] = [
             {"type": "field", "inboundTag": ["api"], "outboundTag": "api"},
-            # Bypass private/LAN IPs (127.x, 10.x, 192.168.x, etc.) — MUST stay
-            # ahead of any user rule that could otherwise funnel LAN traffic
-            # into the tunnel.
-            {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
         ]
+        if needs_dns:
+            routing_rules.extend(
+                [
+                    {
+                        "type": "field",
+                        "inboundTag": ["dns-direct"],
+                        "outboundTag": "bootstrap",
+                    },
+                    {
+                        "type": "field",
+                        "inboundTag": ["dns-proxy"],
+                        "outboundTag": "proxy",
+                    },
+                ]
+            )
+        if tun_mode:
+            routing_rules.extend(
+                [
+                    # Intercept private-IP DNS before geoip:private -> direct so
+                    # off-subnet private resolvers cannot leak or be sent raw to VPS.
+                    {
+                        "type": "field",
+                        "inboundTag": ["tun"],
+                        "port": 53,
+                        "ip": ["geoip:private"],
+                        "outboundTag": "dns-out",
+                    },
+                    # Forward public-IP (and nat/OUTPUT-DNATed) port-53 queries
+                    # transparently through the proxy (preserves A/AAAA/SRV/TXT/DNSSEC).
+                    {
+                        "type": "field",
+                        "inboundTag": ["tun"],
+                        "port": 53,
+                        "outboundTag": "proxy",
+                    },
+                ]
+            )
+        routing_rules.append(
+            {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"}
+        )
+        route_rules = route_rules or []
         direct_dns_domains: List[str] = []
         # User-editable rules (configurable via the admin panel). Disabled
         # rules are skipped here but kept on disk so users can re-enable them.
@@ -412,63 +480,29 @@ class XrayManager:
             elif m_type == "geoip":
                 routing_rules.append({"type": "field", "ip": [value], "outboundTag": target})
 
+        if tun_mode and direct_dns_domains:
+            config["dns"]["servers"].insert(0, {"address": "fakedns", "domains": direct_dns_domains})
+            config["fakedns"] = {"ipPool": "198.18.0.0/15", "poolSize": 65535}
+            sniffing["destOverride"].append("fakedns")
+
+        if any(r.get("outboundTag") == "block" for r in routing_rules):
+            outbounds.append({"protocol": "blackhole", "tag": "block"})
+
         if tun_mode:
-            # Native Xray TUN does not otherwise see the DNS query that Steam
-            # sends to the system resolver. Hijack port 53 into Xray's DNS
-            # outbound so transparent connections can retain a routeable
-            # domain instead of becoming an IP-only connection.
-            routing_rules.insert(
-                1,
-                {
-                    "type": "field",
-                    "inboundTag": ["tun"],
-                    "port": 53,
-                    "outboundTag": "dns-out",
-                },
+            routing_rules.append(
+                {"type": "field", "inboundTag": ["tun"], "outboundTag": "proxy"}
             )
-            config["outbounds"].append({"protocol": "dns", "tag": "dns-out"})
-            config["dns"] = {
-                "servers": ["localhost"],
-                "queryStrategy": "UseIPv4",
+        routing_rules.append(
+            {
+                "type": "field",
+                "inboundTag": ["socks", "http"],
+                "outboundTag": "proxy",
             }
-
-            # FakeDNS is deliberately limited to user-selected direct domain
-            # rules. It preserves the domain across an IP-only TUN connection
-            # (Steam downloads are the main example) without changing the
-            # normal proxy treatment of store/community domains.
-            if direct_dns_domains:
-                config["dns"]["servers"].insert(
-                    0,
-                    {"address": "fakedns", "domains": direct_dns_domains},
-                )
-                config["fakedns"] = {
-                    "ipPool": "198.18.0.0/15",
-                    "poolSize": 65535,
-                }
-                sniffing["destOverride"].append("fakedns")
-
-        # Built-in inbound-to-outbound fall-through rules.
-        routing_rules.extend(
-            [
-                # SOCKS/HTTP inbound traffic goes through proxy
-                {
-                    "type": "field",
-                    "inboundTag": ["socks", "http"],
-                    "outboundTag": "proxy",
-                },
-            ]
         )
         config["routing"] = {
             "domainStrategy": "IPIfNonMatch",
             "rules": routing_rules,
         }
-
-        # Blackhole outbound is only added when at least one user rule asks for
-        # reject; avoids an unused outbound in the common case.
-        if any(r.get("enabled", True) and r.get("action") == "reject" for r in route_rules):
-            config["outbounds"].append(
-                {"protocol": "blackhole", "tag": "block"}
-            )
 
         # Traffic statistics: StatsService on a localhost-only API inbound,
         # queried with `xray api statsquery`.
@@ -514,32 +548,42 @@ class XrayManager:
             }
         )
 
-        # Add TUN mode configuration if enabled
+        # Add TUN inbound if enabled
         if tun_mode:
-            # TUN traffic falls through to the proxy only after user rules.
-            # Rules are first-match: putting this catch-all before a user
-            # geosite/domain rule makes direct or reject rules ineffective
-            # for every TUN connection (Steam downloads included).
-            routing_rules.append(
-                {"type": "field", "inboundTag": ["tun"], "outboundTag": "proxy"}
-            )
-
-            # TUN inbound — supported since xray-core v26.1.23. Explicitly
-            # name the interface because tun_manager waits for xray0 before
-            # adding the system route. Without this, Xray chooses its own
-            # platform-dependent name (for example utunN), so route setup
-            # races against an interface that will never appear.
+            # TUN inbound — supported since xray-core v26.1.23.
+            # Explicitly set settings.name = "xray0" because xray-core v26.9.9+
+            # otherwise allocates a random utun* name via GetAvailableTunName().
             # System routing must still be set up externally (tun_manager).
             config["inbounds"].append(
                 {
                     "protocol": "tun",
-                    "settings": {"name": "xray0", "mtu": 1500},
+                    "settings": {"name": TUN_INTERFACE},
                     "sniffing": sniffing,
                     "tag": "tun",
                 }
             )
 
         return config
+
+    async def _cleanup_drainers(self) -> None:
+        drainers = [
+            d for d in (self._stdout_drainer, self._stderr_drainer) if d is not None
+        ]
+        self._stdout_drainer = None
+        self._stderr_drainer = None
+        if drainers:
+            await asyncio.gather(
+                *(d.cancel() for d in drainers), return_exceptions=True
+            )
+
+    async def _cleanup_failed_start(self, config_file: Optional[str]) -> None:
+        await self._cleanup_drainers()
+        remove_config_file(config_file)
+        if self.config_file and self.config_file != config_file:
+            remove_config_file(self.config_file)
+        self.process = None
+        self.process_id = None
+        self.config_file = None
 
     async def start(self, config_file: str) -> Dict[str, Any]:
         """
@@ -554,6 +598,7 @@ class XrayManager:
         try:
             # Check if binary exists
             if not os.path.exists(self.xray_binary_path):
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"xray-core binary not found at {self.xray_binary_path}",
@@ -562,6 +607,7 @@ class XrayManager:
 
             # Check if binary is executable
             if not os.access(self.xray_binary_path, os.X_OK):
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"xray-core binary is not executable: {self.xray_binary_path}",
@@ -579,19 +625,28 @@ class XrayManager:
 
             self.process_id = self.process.pid
             self.config_file = config_file
+            self._stdout_drainer = PipeDrainer(self.process.stdout)
+            self._stderr_drainer = PipeDrainer(self.process.stderr)
 
-            # Wait a moment to check if process started successfully
-            await asyncio.sleep(0.5)
+            # Fail fast on immediate crash while giving a healthy core 0.5 s.
+            try:
+                await asyncio.wait_for(self.process.wait(), timeout=0.5)
+            except asyncio.TimeoutError:
+                pass
 
             if self.process.returncode is not None:
                 # Process exited immediately (error)
                 # xray-core outputs startup errors to stdout (not stderr),
-                # so read both streams to capture the actual error message.
-                stderr = await self.process.stderr.read()
-                stdout = await self.process.stdout.read()
-                stderr_text = stderr.decode("utf-8", errors="ignore").strip() if stderr else ""
-                stdout_text = stdout.decode("utf-8", errors="ignore").strip() if stdout else ""
+                # so drain both streams to capture the actual error message.
+                await asyncio.gather(
+                    self._stdout_drainer.finish(timeout=1.0),
+                    self._stderr_drainer.finish(timeout=1.0),
+                    return_exceptions=True,
+                )
+                stderr_text = self._stderr_drainer.text()
+                stdout_text = self._stdout_drainer.text()
                 error_msg = stderr_text or stdout_text or "Unknown error"
+                await self._cleanup_failed_start(config_file)
                 return {
                     "success": False,
                     "error": f"xray-core process failed to start: {error_msg}",
@@ -600,7 +655,21 @@ class XrayManager:
 
             return {"success": True, "processId": self.process_id}
 
+        except asyncio.CancelledError:
+            proc = self.process
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                try:
+                    await proc.wait()
+                except Exception:
+                    pass
+            await self._cleanup_failed_start(config_file)
+            raise
         except Exception as e:
+            await self._cleanup_failed_start(config_file)
             return {
                 "success": False,
                 "error": f"Failed to start xray-core: {str(e)}",
@@ -609,13 +678,17 @@ class XrayManager:
 
     async def stop(self) -> Dict[str, Any]:
         """
-        Stop xray-core process.
+        Stop xray-core process, cancel pipe drainers, and remove config file.
 
         Returns:
             Dictionary with success status
         """
         try:
             if self.process is None:
+                await self._cleanup_drainers()
+                remove_config_file(self.config_file)
+                self.config_file = None
+                self.process_id = None
                 return {"success": True, "message": "No process running"}
 
             # Terminate process (it may already have exited, e.g. after a
@@ -636,12 +709,8 @@ class XrayManager:
                     pass
                 await self.process.wait()
 
-            # Cleanup config file
-            if self.config_file and os.path.exists(self.config_file):
-                try:
-                    os.remove(self.config_file)
-                except Exception:
-                    pass  # Ignore cleanup errors
+            await self._cleanup_drainers()
+            remove_config_file(self.config_file)
 
             self.process = None
             self.process_id = None

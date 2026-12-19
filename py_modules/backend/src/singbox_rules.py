@@ -86,16 +86,13 @@ def rule_set_definitions(directory: Path | str) -> List[Dict[str, str]]:
 
 def _valid_rule_set_file(path: Path) -> bool:
     """Return whether ``path`` looks like a downloaded binary rule set."""
-    if not path.is_file() or path.stat().st_size == 0:
-        return False
-    # A proxy/CDN error page must not be mistaken for an srs file.  Do this
-    # small check without imposing a format parser on sing-box's own binary.
     try:
+        if not path.is_file() or path.stat().st_size < 8:
+            return False
         with path.open("rb") as stream:
-            prefix = stream.read(256).lstrip().lower()
+            return stream.read(3) == b"SRS"
     except OSError:
         return False
-    return not prefix.startswith((b"<html", b"<!doctype", b"{\"error"))
 
 
 def all_rule_sets_present(directory: Path | str) -> bool:
@@ -109,6 +106,7 @@ def _download_rule_set(url: str, destination: Path) -> None:
     result = subprocess.run(
         [
             "curl",
+            "-q", "--proto", "=https", "--max-filesize", "33554432",
             "-sSL",
             "-f",
             "--connect-timeout",

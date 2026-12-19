@@ -127,6 +127,28 @@ def _is_truthy(value: Optional[str]) -> bool:
     return (value or "").lower() in ("1", "true", "yes")
 
 
+def _clean_cert_pins(value: Optional[str]) -> str:
+    """Keep only well-formed SHA-256 hex pins from a comma-separated list.
+
+    xray-core wants lowercase hex and refuses to start on anything else, so a
+    malformed pin in a share link would take the whole core down rather than
+    just that profile. Dropping the bad entries here keeps a bad link from
+    producing a config the core cannot load.
+    """
+    pins = []
+    for pin in (value or "").split(","):
+        pin = pin.strip().lower()
+        if len(pin) == 64 and all(c in "0123456789abcdef" for c in pin):
+            pins.append(pin)
+    return ",".join(pins)
+
+
+def _clean_cert_names(value: Optional[str]) -> str:
+    """Normalize a comma-separated verifyPeerCertByName list."""
+    names = [name.strip() for name in (value or "").split(",") if name.strip()]
+    return ",".join(names)
+
+
 def _transport_from_params(network: str, params: Dict[str, str]) -> Dict[str, Any]:
     """Extract transport-specific settings from share-link query params."""
     transport: Dict[str, Any] = {}
@@ -165,22 +187,26 @@ def _transport_from_params(network: str, params: Dict[str, str]) -> Dict[str, An
 def _tls_from_params(params: Dict[str, str]) -> Dict[str, Any]:
     """Extract tlsSettings fields from share-link query params."""
     tls: Dict[str, Any] = {}
-    if params.get("sni"):
-        tls["serverName"] = params["sni"]
+    server_name = params.get("sni") or params.get("serverName")
+    if server_name:
+        tls["serverName"] = server_name
     if params.get("alpn"):
         alpn = [a.strip() for a in params["alpn"].split(",") if a.strip()]
         if alpn:
             tls["alpn"] = alpn
-    if params.get("fp"):
-        tls["fingerprint"] = params["fp"]
+    fingerprint = params.get("fp") or params.get("fingerprint")
+    if fingerprint:
+        tls["fingerprint"] = fingerprint
     if _is_truthy(params.get("allowInsecure")) or _is_truthy(params.get("insecure")):
         tls["allowInsecure"] = True
-    pinned_cert = params.get("pinSHA256") or params.get("pcs")
-    if pinned_cert:
-        tls["pinnedPeerCertSha256"] = pinned_cert
-    verify_cert_name = params.get("verifyPeerCertByName") or params.get("vcn")
-    if verify_cert_name:
-        tls["verifyPeerCertByName"] = verify_cert_name
+    pins = _clean_cert_pins(params.get("pcs") or params.get("pinSHA256") or params.get("pinnedPeerCertSha256"))
+    if pins:
+        tls["pinnedPeerCertSha256"] = pins
+    names = _clean_cert_names(
+        params.get("vcn") or params.get("verifyPeerCertByName")
+    )
+    if names:
+        tls["verifyPeerCertByName"] = names
     ech_config = params.get("ech") or params.get("echConfigList")
     if ech_config:
         tls["echConfigList"] = ech_config
@@ -190,7 +216,7 @@ def _tls_from_params(params: Dict[str, str]) -> Dict[str, Any]:
 def _reality_from_params(params: Dict[str, str]) -> Dict[str, Any]:
     """Extract client-side realitySettings fields (never server-side keys)."""
     reality: Dict[str, Any] = {}
-    public_key = params.get("pbk") or params.get("publicKey")
+    public_key = params.get("pbk") or params.get("publicKey") or params.get("password")
     if public_key:
         reality["publicKey"] = public_key
     short_id = params.get("sid") or params.get("shortId")
@@ -202,8 +228,12 @@ def _reality_from_params(params: Dict[str, str]) -> Dict[str, Any]:
     fingerprint = params.get("fp") or params.get("fingerprint")
     if fingerprint:
         reality["fingerprint"] = fingerprint
-    if params.get("spx"):
-        reality["spiderX"] = params["spx"]
+    spider = params.get("spx") or params.get("spiderX")
+    if spider:
+        reality["spiderX"] = spider
+    verify = params.get("pqv") or params.get("mldsa65Verify")
+    if verify:
+        reality["mldsa65Verify"] = verify
     return reality
 
 
@@ -432,6 +462,8 @@ def _parse_ss(url: str) -> Optional[Dict[str, Any]]:
             return None
         method, password = userinfo.split(":", 1)
         host, port_str = hostport.rsplit(":", 1)
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
         try:
             port = int(port_str)
         except ValueError:
@@ -668,8 +700,9 @@ def _parse_tuic(url: str) -> Optional[Dict[str, Any]]:
     if params.get("udp_relay_mode"):
         profile["udpRelayMode"] = params["udp_relay_mode"]
     tls: Dict[str, Any] = {}
-    if params.get("sni"):
-        tls["serverName"] = params["sni"]
+    server_name = params.get("sni") or params.get("serverName")
+    if server_name:
+        tls["serverName"] = server_name
     if params.get("alpn"):
         alpn = [a.strip() for a in params["alpn"].split(",") if a.strip()]
         if alpn:
@@ -785,6 +818,95 @@ def parse_subscription_content(text: str) -> List[Dict[str, Any]]:
     return []
 
 
+# Ciphers xray-core dropped. They transmit the payload in the clear, so there
+# is no way to keep them working - the core answers "unknown cipher method".
+_REMOVED_SS_METHODS = ("none", "plain")
+
+# Domain suffixes xray-core counts as private (geosite:private), so a profile
+# pointing at one is still allowed to run without transport security. Taken
+# from probing the v26.9.9 binary rather than guessed: .intranet, .corp, .home
+# and .private look like they belong here but are NOT in the set. A name with
+# no dot at all also counts as private.
+_PRIVATE_DOMAIN_SUFFIXES = (
+    "local",
+    "lan",
+    "internal",
+    "localdomain",
+    "localhost",
+    "home.arpa",
+    "test",
+    "invalid",
+    "example",
+)
+
+
+def _is_private_host(address: str) -> bool:
+    """Whether xray-core treats an address as private (geoip/geosite private)."""
+    host = (address or "").strip().lower()
+    if not host:
+        return False
+    try:
+        ip = ip_address(host)
+    except ValueError:
+        pass
+    else:
+        # geoip:private also covers the ranges Python does not call "private":
+        # multicast, reserved and the unspecified address.
+        return (
+            not ip.is_global
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
+    if "." not in host:
+        return True
+    return any(
+        host == suffix or host.endswith("." + suffix)
+        for suffix in _PRIVATE_DOMAIN_SUFFIXES
+    )
+
+
+def core_rejection_reason(profile: Dict[str, Any]) -> Optional[str]:
+    """Why xray-core will refuse to run this profile, or None if it will run.
+
+    These are configs older xray-core releases accepted and current ones turn
+    down. The core reports them by failing to load the whole config file, which
+    reads as "the plugin is broken" rather than "this profile is unusable", so
+    catching them at import gives the user something actionable instead.
+    """
+    if (profile.get("core") or "xray") != "xray":
+        return None
+
+    protocol = profile.get("protocol")
+
+    if protocol == "shadowsocks":
+        method = (profile.get("method") or "").lower()
+        if method in _REMOVED_SS_METHODS:
+            return (
+                f"Shadowsocks cipher '{method}' sends traffic unencrypted and is "
+                "no longer supported by xray-core. Ask for a profile using an "
+                "AEAD cipher (aes-256-gcm, chacha20-ietf-poly1305) or a "
+                "2022-blake3 one."
+            )
+        return None
+
+    if protocol in ("vless", "trojan"):
+        security = (profile.get("security") or "none").lower()
+        if security in ("tls", "reality"):
+            return None
+        if profile.get("encryption") not in (None, "", "none"):
+            return None
+        if not _is_private_host(profile.get("address") or ""):
+            return (
+                f"{protocol.upper()} without TLS or REALITY is no longer allowed "
+                "by xray-core when the server is on a public address. Use a "
+                "share link with security=tls or security=reality, or point it "
+                "at a private address."
+            )
+
+    return None
+
+
 def validate_share_link(url: str) -> Tuple[bool, Optional[str]]:
     """
     Validate a share link (single node or base64 subscription).
@@ -797,11 +919,23 @@ def validate_share_link(url: str) -> Tuple[bool, Optional[str]]:
 
     url = url.strip()
 
-    if parse_share_link(url):
+    parsed = parse_share_link(url)
+    if parsed:
+        reason = core_rejection_reason(parsed)
+        if reason:
+            return False, reason
         return True, None
 
-    if parse_subscription(url):
-        return True, None
+    sub_nodes = parse_subscription(url)
+    if sub_nodes:
+        first_reason = None
+        for node in sub_nodes:
+            reason = core_rejection_reason(node)
+            if reason is None:
+                return True, None
+            if first_reason is None:
+                first_reason = reason
+        return False, first_reason
 
     if "://" in url:
         scheme = url.split("://", 1)[0].lower()

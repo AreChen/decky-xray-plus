@@ -1,18 +1,19 @@
 /**
- * Minimal i18n for the QAM UI (EN / RU).
+ * Minimal i18n for the QAM UI (EN / RU / ZH).
  *
  * The language is detected once from the Steam client locale
- * (`navigator.language`) — `ru*` → Russian, otherwise English. There is no
+ * (`navigator.language`) — `ru*` → Russian, zh → Chinese, otherwise English. There is no
  * runtime toggle here (unlike the web admin panel), so `t()` is a pure
  * function and components need no re-render wiring. A missing key falls back
  * to English, then to the key itself.
  */
 
-export type Lang = 'en' | 'ru';
+export type Lang = 'en' | 'ru' | 'zh';
 
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  'common.loading': 'Loading…',
   'status.title': 'Connection status',
   'status.connected': 'Connected',
   'status.connecting': 'Connecting...',
@@ -41,11 +42,13 @@ const en: Dict = {
 
   'servers.offline': 'offline',
   'servers.unnamed': 'Unnamed server',
-  'servers.menuLabel': 'Servers',
-  'servers.pingAll': 'Ping all servers',
+  'servers.ping': 'Ping',
+  'servers.pingAll': 'Ping All',
+  'servers.pingSelect': 'Select a server to ping',
+  'servers.pingFailed': 'Latency test failed. Please try again.',
+  'servers.refreshFailed': 'Could not refresh server results.',
   'servers.server': 'Server',
   'servers.select': 'Select a server',
-  'servers.pingHint': 'Press ✕ / … on the picker to ping all servers.',
 
   'tabs.connection': 'Connection',
   'tabs.config': 'Config',
@@ -98,7 +101,7 @@ const en: Dict = {
   'import.save': 'Save configuration',
   'import.shareLink': 'Share link',
   'import.shareDesc':
-    'Paste a vless://, vmess://, trojan://, ss:// or socks:// link, or a subscription URL (https://). We validate it before saving.',
+    'Paste a vless://, vmess://, trojan://, ss://, socks://, hysteria2:// or tuic:// link, or a subscription URL (https://). We validate it before saving.',
   'import.helpShare': 'Help: share link',
   'import.successLabel': 'Success:',
   'import.saveDesc': 'Save the link and switch to the configured layout.',
@@ -108,6 +111,7 @@ const en: Dict = {
   'qr.loading': 'Loading import address…',
   'qr.desc': 'Scan with your phone or open the link below to import your proxy configuration.',
   'qr.importUrl': 'Import URL',
+  'qr.token': 'Import token',
   'qr.helpLan': 'Help: LAN address',
 
   'admin.title': 'Admin panel',
@@ -145,7 +149,7 @@ const en: Dict = {
   'help.setup.lan_address.body': 'Open the import URL from a device on the same local network.',
   'help.setup.vless_link.title': 'Share link',
   'help.setup.vless_link.body':
-    'Paste a vless://, vmess://, trojan://, ss:// or socks:// link, or a subscription URL (https://). Invalid links are rejected and do not overwrite a valid config. socks:// sends credentials unencrypted — use it only for your own proxy on a network you trust.',
+    'Paste a vless://, vmess://, trojan://, ss://, socks://, hysteria2:// or tuic:// link, or a subscription URL (https://). Invalid links are rejected and do not overwrite a valid config. socks:// sends credentials unencrypted — use it only for your own proxy on a network you trust.',
   'help.configured.status.title': 'Status meanings',
   'help.configured.status.body':
     'Connected: proxy active. Connecting: starting up. Blocked: kill switch active. Disconnected: idle.',
@@ -164,6 +168,7 @@ const en: Dict = {
 };
 
 const ru: Dict = {
+  'common.loading': 'Загрузка…',
   'status.title': 'Статус подключения',
   'status.connected': 'Подключено',
   'status.connecting': 'Подключение…',
@@ -192,11 +197,13 @@ const ru: Dict = {
 
   'servers.offline': 'недоступен',
   'servers.unnamed': 'Без имени',
-  'servers.menuLabel': 'Серверы',
+  'servers.ping': 'Пинг',
   'servers.pingAll': 'Пинговать все',
+  'servers.pingSelect': 'Выберите сервер для проверки',
+  'servers.pingFailed': 'Не удалось проверить задержку. Повторите попытку.',
+  'servers.refreshFailed': 'Не удалось обновить результаты серверов.',
   'servers.server': 'Сервер',
   'servers.select': 'Выберите сервер',
-  'servers.pingHint': 'Нажмите ✕ / … на списке, чтобы пропинговать все серверы.',
 
   'tabs.connection': 'Подключение',
   'tabs.config': 'Конфиг',
@@ -248,7 +255,7 @@ const ru: Dict = {
   'import.save': 'Сохранить конфигурацию',
   'import.shareLink': 'Ссылка',
   'import.shareDesc':
-    'Вставьте ссылку vless://, vmess://, trojan://, ss:// или socks:// либо URL подписки (https://). Мы проверим её перед сохранением.',
+    'Вставьте ссылку vless://, vmess://, trojan://, ss://, socks://, hysteria2:// или tuic:// либо URL подписки (https://). Мы проверим её перед сохранением.',
   'import.helpShare': 'Справка: ссылка',
   'import.successLabel': 'Успех:',
   'import.saveDesc': 'Сохранить ссылку и перейти к настроенному виду.',
@@ -258,6 +265,7 @@ const ru: Dict = {
   'qr.loading': 'Загрузка адреса импорта…',
   'qr.desc': 'Отсканируйте телефоном или откройте ссылку ниже, чтобы импортировать конфигурацию.',
   'qr.importUrl': 'Ссылка импорта',
+  'qr.token': 'Токен импорта',
   'qr.helpLan': 'Справка: адрес в сети',
 
   'admin.title': 'Панель управления',
@@ -294,7 +302,7 @@ const ru: Dict = {
   'help.setup.lan_address.body': 'Откройте ссылку импорта с устройства в той же локальной сети.',
   'help.setup.vless_link.title': 'Ссылка',
   'help.setup.vless_link.body':
-    'Вставьте ссылку vless://, vmess://, trojan://, ss:// или socks:// либо URL подписки (https://). Неверные ссылки отклоняются и не затирают рабочую конфигурацию. socks:// передаёт учётные данные без шифрования — используйте только для своего прокси в доверенной сети.',
+    'Вставьте ссылку vless://, vmess://, trojan://, ss://, socks://, hysteria2:// или tuic:// либо URL подписки (https://). Неверные ссылки отклоняются и не затирают рабочую конфигурацию. socks:// передаёт учётные данные без шифрования — используйте только для своего прокси в доверенной сети.',
   'help.configured.status.title': 'Значения статусов',
   'help.configured.status.body':
     'Подключено: прокси активен. Подключение: запуск. Заблокировано: активен kill switch. Отключено: простой.',
@@ -312,11 +320,147 @@ const ru: Dict = {
     'Полноценный интерфейс управления в браузере в той же сети. QR-код содержит персональный токен доступа — не делитесь им.',
 };
 
-const dicts: Record<Lang, Dict> = { en, ru };
+const zh: Dict = {
+  'common.loading': '加载中…',
+  'status.title': '连接状态',
+  'status.connected': '已连接',
+  'status.connecting': '连接中…',
+  'status.error': '出错',
+  'status.blocked': '已阻断（断网保护）',
+  'status.disconnected': '未连接',
+  'status.uptime': '连接时长',
+  'status.connectedAt': '连接时间',
+  'status.speed': '实时速度',
+  'status.total': '累计',
+  'status.errorLabel': '错误',
+  'status.killSwitch': '断网保护',
+  'status.blockedMsg': '流量已被阻断，请重新连接以恢复网络。',
+  'conn.enable': '启用代理',
+  'conn.blockedDesc': '断网保护已触发，请先解除保护再连接。',
+  'conn.connecting': '正在连接…',
+  'conn.disconnecting': '正在断开…',
+  'conn.active': '代理已启用。',
+  'conn.inactive': '代理未启用',
+  'conn.toggleFail': '切换连接失败',
+  'conn.netErr': '网络错误，请检查连接后重试。',
+  'conn.errorLabel': '错误：',
+  'conn.ksActiveLabel': '断网保护已触发：',
+  'conn.ksActiveMsg': '连接已被阻断，请先解除断网保护。',
+  'servers.offline': '离线',
+  'servers.unnamed': '未命名节点',
+  'servers.ping': '测延迟',
+  'servers.pingAll': '全部测延迟',
+  'servers.pingSelect': '选择要测延迟的节点',
+  'servers.pingFailed': '延迟测试失败，请重试。',
+  'servers.refreshFailed': '无法刷新节点测试结果。',
+  'servers.server': '节点',
+  'servers.select': '选择节点',
+  'tabs.connection': '连接',
+  'tabs.config': '配置',
+  'tabs.options': '选项',
+  'setup.title': '初始设置',
+  'layout.status': '状态',
+  'layout.reset': '重置配置',
+  'layout.helpStatus': '查看状态说明',
+  'layout.helpReset': '查看重置说明',
+  'common.netErr': '网络错误，请检查连接后重试。',
+  'common.errorLabel': '错误：',
+  'tun.title': 'TUN 模式',
+  'tun.help': '查看 TUN 模式说明',
+  'tun.enable': '启用 TUN 模式',
+  'tun.enableDesc': '通过虚拟网卡接管系统流量，按分流规则转发。',
+  'tun.privReqLabel': '需要额外权限：',
+  'tun.privReqMsg': 'TUN 模式需要网络管理权限。',
+  'tun.privSteps': '请按 INSTALLATION.md 中的步骤完成安装。',
+  'tun.checking': '正在检查…',
+  'tun.checkPriv': '检查权限',
+  'tun.checkFail': '权限检查失败，请重试。',
+  'tun.toggleFail': '切换 TUN 模式失败',
+  'tun.enabled': '✓ 已启用 TUN 模式',
+  'tun.activeOn': '当前网卡为 {iface}',
+  'tun.connectToActivate': '连接代理后，TUN 模式才会生效。',
+  'tun.disabling': '正在关闭 TUN 模式…',
+  'tun.enabling': '正在启用 TUN 模式…',
+  'ks.title': '断网保护',
+  'ks.help': '查看断网保护说明',
+  'ks.enable': '启用断网保护',
+  'ks.enableDesc': '代理意外断开时阻断流量，避免意外直连。',
+  'ks.toggleFail': '切换断网保护失败',
+  'ks.deactivateFail': '解除断网保护失败',
+  'ks.activeTitle': '⚠️ 断网保护已触发',
+  'ks.activeMsg': '代理意外断开，系统流量已被阻断。',
+  'ks.activatedAt': '触发时间：{time}',
+  'ks.deactivating': '正在解除…',
+  'ks.deactivate': '解除断网保护',
+  'ks.enabledTitle': '✓ 已启用断网保护',
+  'ks.enabledMsg': '代理意外断开时将阻断网络流量。',
+  'ks.disabling': '正在关闭断网保护…',
+  'ks.enabling': '正在启用断网保护…',
+  'import.saving': '正在保存…',
+  'import.save': '保存配置',
+  'import.shareLink': '分享链接',
+  'import.shareDesc':
+    '粘贴 VLESS、VMess、Trojan、Shadowsocks、SOCKS、Hysteria2、TUIC 分享链接或 HTTPS 订阅地址。保存前将自动校验。',
+  'import.helpShare': '查看分享链接说明',
+  'import.successLabel': '已完成：',
+  'import.saveDesc': '保存链接并进入连接面板。',
+  'qr.title': '扫码导入',
+  'qr.help': '查看扫码导入说明',
+  'qr.loading': '正在获取导入地址…',
+  'qr.desc': '用手机扫码或打开下方链接导入代理配置。',
+  'qr.importUrl': '导入地址',
+  'qr.token': '导入令牌',
+  'qr.helpLan': '查看局域网地址说明',
+  'admin.title': '管理面板',
+  'admin.help': '查看管理面板说明',
+  'admin.loading': '正在获取管理地址…',
+  'admin.desc': '用同一局域网内的手机扫码，在浏览器中管理代理。',
+  'admin.url': '管理地址',
+  'admin.lan': '允许局域网访问',
+  'admin.lanDesc': '允许同一网络内的手机和电脑打开管理面板和导入页面。关闭后仅限本机访问。',
+  'admin.lanOffNote': '局域网访问已关闭，管理面板和导入页面仅限本机访问。',
+  'admin.lanFail': '修改局域网访问权限失败',
+  'summary.valid': '有效',
+  'summary.invalid': '无效',
+  'summary.name': '名称',
+  'summary.endpoint': '服务器地址',
+  'summary.status': '状态',
+  'summary.validationError': '校验错误',
+  'summary.source': '来源',
+  'reset.resetting': '正在重置…',
+  'reset.reset': '重置配置',
+  'reset.disabledDesc': '请先断开代理连接。',
+  'reset.desc': '清除已保存的代理链接，返回初始设置。',
+  'reset.fail': '重置配置失败',
+  'reset.netErr': '网络错误，请重试。',
+  'help.setup.qr_import.title': '扫码导入',
+  'help.setup.qr_import.body': '请用同一局域网内的手机扫描二维码，打开导入页面。',
+  'help.setup.lan_address.title': '局域网地址',
+  'help.setup.lan_address.body': '在同一局域网内的设备上打开导入地址。',
+  'help.setup.vless_link.title': '分享链接',
+  'help.setup.vless_link.body':
+    '粘贴节点分享链接或 HTTPS 订阅地址。无效链接不会覆盖现有配置。SOCKS 会明文发送凭据，请仅在可信网络中连接自己的代理。',
+  'help.configured.status.title': '状态说明',
+  'help.configured.status.body':
+    '已连接表示代理运行中，连接中表示正在启动，已阻断表示断网保护已触发，未连接表示代理空闲。',
+  'help.configured.reset.title': '重置配置',
+  'help.configured.reset.body': '清除当前配置并返回初始设置。请先断开连接。',
+  'help.options.tun_mode.title': 'TUN 模式',
+  'help.options.tun_mode.body':
+    '让游戏等应用的系统流量按分流规则转发。请按 INSTALLATION.md 中的说明授予必要权限。',
+  'help.options.kill_switch.title': '断网保护',
+  'help.options.kill_switch.body': '代理意外断开时阻断流量。如果需要防止意外直连，可开启此选项。',
+  'help.options.admin_panel.title': '管理面板',
+  'help.options.admin_panel.body':
+    '在同一网络内的浏览器中管理节点和设置。二维码含有访问令牌，请勿分享。',
+};
+
+const dicts: Record<Lang, Dict> = { en, ru, zh };
 
 function detectLang(): Lang {
   try {
     const nav = typeof navigator !== 'undefined' ? navigator.language || 'en' : 'en';
+    if (/^zh(?:[-_]|$)/i.test(nav)) return 'zh';
     return nav.toLowerCase().startsWith('ru') ? 'ru' : 'en';
   } catch {
     return 'en';
