@@ -367,7 +367,7 @@ def test_tun_mode_adds_inbound_rule_and_sockopt(monkeypatch):
     # direct outbound binds physical interface in TUN mode, intentionally WITHOUT fwmark.
     direct = next(o for o in config["outbounds"] if o["tag"] == "direct")
     assert direct["streamSettings"]["sockopt"] == {
-        "domainStrategy": "UseIP",
+        "domainStrategy": "UseIPv4",
         "interface": "wlan0",
     }
     bootstrap = next(o for o in config["outbounds"] if o["tag"] == "bootstrap")
@@ -395,7 +395,7 @@ def test_tun_mode_binds_direct_outbound_to_physical_interface():
         outbound_interface="wlan0",
     )
     direct = next(outbound for outbound in config["outbounds"] if outbound["tag"] == "direct")
-    assert direct["streamSettings"]["sockopt"] == {"interface": "wlan0", "domainStrategy": "UseIP"}
+    assert direct["streamSettings"]["sockopt"] == {"interface": "wlan0", "domainStrategy": "UseIPv4"}
 
 
 def test_tun_dns_and_catchall_rule_precedence(monkeypatch):

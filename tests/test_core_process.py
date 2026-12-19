@@ -39,7 +39,29 @@ def _fake_binary(tmp_path: Path, name: str, script: str) -> str:
     return str(path)
 
 
+def test_privileged_decky_keeps_configs_outside_reowned_data(monkeypatch, tmp_path):
+    data = tmp_path / "data"
+    legacy = data / "configs"
+    legacy.mkdir(parents=True)
+    private = tmp_path / "run" / "xray-decky"
+    monkeypatch.setenv("DECKY_PLUGIN_RUNTIME_DIR", str(data))
+    monkeypatch.setattr(core_process, "_ROOT_CONFIG_DIR", private)
+    monkeypatch.setattr(core_process, "_privileged", lambda: True)
+    path = Path(core_process.write_private_config("xray", {}))
+    assert path.parent == private
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert not list(legacy.iterdir())
+    assert core_process.purge_stale_configs() == 1
+    assert not path.exists()
+    private.rmdir()
+    private.symlink_to(legacy)
+    with pytest.raises(RuntimeError, match="symlink"):
+        core_process.resolve_config_dir()
+
+
 def test_configs_written_0600_in_0700_runtime_dir(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(core_process, "_privileged", lambda: False)
     runtime_dir = tmp_path / "runtime"
     monkeypatch.setenv("DECKY_PLUGIN_RUNTIME_DIR", str(runtime_dir))
 

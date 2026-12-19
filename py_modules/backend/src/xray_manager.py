@@ -341,7 +341,12 @@ class XrayManager:
         # Direct outbound for bypassing (private/LAN IPs - geoip:private).
         # Bind to the physical interface in TUN mode (without fwmark) so
         # off-subnet private CIDRs do not loop back into xray0.
-        direct_sockopt: Dict[str, Any] = {"domainStrategy": "UseIP"}
+        # TUN blocks unmarked public IPv6 packets. A dual-stack direct
+        # destination can otherwise stall on an AAAA address even with a
+        # working IPv4 path. Keep dual-stack selection outside TUN.
+        direct_sockopt: Dict[str, Any] = {
+            "domainStrategy": "UseIPv4" if tun_mode else "UseIP"
+        }
         if tun_mode and outbound_interface:
             direct_sockopt["interface"] = outbound_interface
         direct_outbound = {

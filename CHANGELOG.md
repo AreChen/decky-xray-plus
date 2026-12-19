@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use Decky UI 5 and API 1.2, add Chinese quick-access and import screens, and complete admin translations.
 - Preserve REALITY verification data, TLS aliases, ECH and Hysteria2 fields across link import, export and core configuration.
 - Use Xray v26.11.9 and sing-box v1.14.10, with native sing-box reject actions and scoped local rule sets.
+- Prefer IPv4 for Xray direct destinations in TUN mode so dual-stack sites avoid the IPv6 leak guard. Keep dual-stack routing outside TUN.
+- Keep temporary Xray and sing-box configs in a private directory under `/run` when Decky runs the plugin as root. This preserves ownership checks across Decky restarts.
 
 
 ### Added

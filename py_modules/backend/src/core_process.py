@@ -18,6 +18,11 @@ from typing import Any, Deque, Dict, Optional
 _MAX_DRAIN_LINES = 50
 _MAX_LINE_CHARS = 512
 _READ_CHUNK_BYTES = 4096
+_ROOT_CONFIG_DIR = Path("/run/xray-decky")
+
+
+def _privileged() -> bool:
+    return os.geteuid() == 0
 
 
 def _verify_private_dir(path: Path) -> None:
@@ -35,13 +40,15 @@ def resolve_config_dir() -> Path:
     """
     Resolve and secure (0o700) the private directory for generated core configs.
 
-    Prefers ``$DECKY_PLUGIN_RUNTIME_DIR/configs`` when running under Decky;
+    Decky can reassign the whole plugin data tree to the desktop user on
+    restart. Keep privileged core configs in root-owned /run instead.
+    Non-root Decky uses ``$DECKY_PLUGIN_RUNTIME_DIR/configs``; standalone
     falls back to a per-UID private directory under ``tempfile.gettempdir()``
     (rejecting symlinks and wrong ownership).
     """
     runtime_dir = os.environ.get("DECKY_PLUGIN_RUNTIME_DIR", "").strip()
     if runtime_dir:
-        config_dir = Path(runtime_dir) / "configs"
+        config_dir = _ROOT_CONFIG_DIR if _privileged() else Path(runtime_dir) / "configs"
         if config_dir.is_symlink():
             raise RuntimeError(
                 f"Refusing to use symlink config directory: {config_dir}"
@@ -118,12 +125,16 @@ def purge_stale_configs() -> int:
     """
     Remove leftover generated core config files from previous runs/crashes.
 
-    Cleans persistent ``$DECKY_PLUGIN_RUNTIME_DIR/configs``, the per-UID fallback
+    Cleans /run, legacy ``$DECKY_PLUGIN_RUNTIME_DIR/configs``, the per-UID fallback
     directory, and legacy ``/tmp/{xray,singbox}-config-*.json`` paths.
     """
     removed = 0
     runtime_dir = os.environ.get("DECKY_PLUGIN_RUNTIME_DIR", "").strip()
     if runtime_dir:
+        if _privileged():
+            removed += _purge_matching_files(
+                _ROOT_CONFIG_DIR, ("xray-config-*.json", "singbox-config-*.json")
+            )
         removed += _purge_matching_files(
             Path(runtime_dir) / "configs", ("*-config-*.json",)
         )
