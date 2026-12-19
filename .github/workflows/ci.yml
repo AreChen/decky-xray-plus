@@ -83,7 +83,30 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: Lint backend
         run: ruff check py_modules/ tests/ main.py conftest.py
-      - name: Run tests
+      - name: Verify pinned Linux cores and prepare routing data
+        shell: bash
+        run: |
+          set -euo pipefail
+          cores=$(mktemp -d)
+          echo "DECKY_CORE_DIR=$cores" >> "$GITHUB_ENV"
+          fetch_core() {
+            local pin=$1 repo=$2 asset=$3 dest=$4 version sha
+            version=$(jq -er .version "$pin")
+            sha=$(jq -er .sha256 "$pin")
+            [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
+            curl --proto '=https' -fsSL --retry 3 --connect-timeout 15 --max-time 150 \
+              "https://github.com/$repo/releases/download/$version/$asset" -o "$dest"
+            printf '%s  %s\n' "$sha" "$dest" | sha256sum -c -
+          }
+          pins=py_modules/backend/src
+          fetch_core "$pins/xray_version.json" XTLS/Xray-core Xray-linux-64.zip "$cores/xray.zip"
+          unzip -q "$cores/xray.zip" xray geoip.dat geosite.dat -d "$cores"
+          sb=$(jq -er '.version | ltrimstr("v")' "$pins/singbox_version.json")
+          fetch_core "$pins/singbox_version.json" SagerNet/sing-box "sing-box-$sb-linux-amd64.tar.gz" "$cores/sb.tar.gz"
+          tar -xzf "$cores/sb.tar.gz" -C "$cores" --strip-components=1 "sing-box-$sb-linux-amd64/sing-box"
+          chmod +x "$cores/xray" "$cores/sing-box"
+          scripts/fetch-singbox-rules.sh bin/srss
+      - name: Run tests including Xray and sing-box configuration checks
         run: pytest tests/
 
   site:
